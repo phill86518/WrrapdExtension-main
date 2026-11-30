@@ -12105,7 +12105,7 @@ Respond with ONLY the index number (0, 1, 2, etc.) of the address that matches t
                     <hr class="a-spacing-mini a-divider-normal">
                     <div id="wrrapd-payment-info" class="a-row a-spacing-small a-spacing-top-small">
                     </div>
-                    <button id="pay-wrrapd-btn" class="a-button-primary" style="background-color: #f0c14b; color: black; font-weight: bold; margin-top: 10px; width: 100%; height: 40px; border-radius: 8px;">Pay Wrrapd</button>
+                    <button type="button" id="pay-wrrapd-btn" class="a-button-primary" style="background-color: #f0c14b; color: black; font-weight: bold; margin-top: 10px; width: 100%; height: 40px; border-radius: 8px;">Pay Wrrapd</button>
                 </div>
             `;
         }
@@ -12154,7 +12154,9 @@ Respond with ONLY the index number (0, 1, 2, etc.) of the address that matches t
             disablePlaceOrderButtons();
 
             // Initialize pay button logic
-            document.getElementById('pay-wrrapd-btn').addEventListener('click', async function () {
+            document.getElementById('pay-wrrapd-btn').addEventListener('click', async function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
                 const payBtn = document.getElementById('pay-wrrapd-btn');
                 if (!payBtn || payBtn.dataset.wrrapdPayInFlight === '1') {
                     return;
@@ -12168,6 +12170,36 @@ Respond with ONLY the index number (0, 1, 2, etc.) of the address that matches t
                 payBtn.style.color = '#1f2937';
                 payBtn.textContent = 'Opening payment…';
 
+                // Open now, while this click is still a user gesture. A window.open after the
+                // pricing awaits below is blocked by the browser, so checkout.html never appears.
+                const popupWidth = 480;
+                const popupHeight = 820;
+                const screenX = window.screenX !== undefined ? window.screenX : window.screenLeft;
+                const screenY = window.screenY !== undefined ? window.screenY : window.screenTop;
+                const popupLeft = screenX + (window.innerWidth - popupWidth) / 2;
+                const popupTop = screenY + (window.innerHeight - popupHeight) / 2;
+                const popup = window.open(
+                    'about:blank',
+                    'Wrrapd Payment',
+                    `width=${popupWidth},height=${popupHeight},left=${popupLeft},top=${popupTop},scrollbars=yes,resizable=yes`
+                );
+                if (!popup) {
+                    payBtn.dataset.wrrapdPayInFlight = '0';
+                    payBtn.disabled = false;
+                    payBtn.removeAttribute('aria-disabled');
+                    payBtn.style.cursor = '';
+                    payBtn.style.opacity = '';
+                    payBtn.style.backgroundColor = '#f0c14b';
+                    payBtn.style.color = 'black';
+                    payBtn.textContent = 'Pay Wrrapd';
+                    alert('Please allow popups for this website to complete the payment.');
+                    return;
+                }
+                try {
+                    popup.document.write('<title>Wrrapd payment</title><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;color:#334155;">Loading Wrrapd secure payment…</body>');
+                    popup.document.close();
+                } catch (e) { /* navigation below still works */ }
+
                 console.log("[createWrrapdSummary] 'Pay Wrrapd' button clicked. Initiating payment.");
 
                 try {
@@ -12180,6 +12212,7 @@ Respond with ONLY the index number (0, 1, 2, etc.) of the address that matches t
                         if (recovered) addressData = JSON.stringify(recovered);
                     }
                     if (!addressData) {
+                        try { popup.close(); } catch (e) { /* ignore */ }
                         payBtn.dataset.wrrapdPayInFlight = '0';
                         payBtn.disabled = false;
                         payBtn.removeAttribute('aria-disabled');
@@ -12280,6 +12313,7 @@ Respond with ONLY the index number (0, 1, 2, etc.) of the address that matches t
                         /* keep resolveWrrapdPayTotalDollars */
                     }
                     if (!Number.isFinite(total) || total <= 0) {
+                        try { popup.close(); } catch (e) { /* ignore */ }
                         payBtn.dataset.wrrapdPayInFlight = '0';
                         payBtn.disabled = false;
                         payBtn.removeAttribute('aria-disabled');
@@ -12323,6 +12357,7 @@ Respond with ONLY the index number (0, 1, 2, etc.) of the address that matches t
                     // ====================================================================================
                     const pricingCart = buildPricingCartForPayment(addressObject);
                     if (!pricingCart || !Array.isArray(pricingCart.items) || pricingCart.items.length === 0) {
+                        try { popup.close(); } catch (e) { /* ignore */ }
                         payBtn.dataset.wrrapdPayInFlight = '0';
                         payBtn.disabled = false;
                         payBtn.removeAttribute('aria-disabled');
@@ -12350,35 +12385,7 @@ Respond with ONLY the index number (0, 1, 2, etc.) of the address that matches t
                         }
                     } catch (e) { /* ignore */ }
 
-                    const popupWidth = 480;
-                    const popupHeight = 820;
-                    const screenX = window.screenX !== undefined ? window.screenX : window.screenLeft;
-                    const screenY = window.screenY !== undefined ? window.screenY : window.screenTop;
-                    const windowWidth = window.innerWidth;
-                    const windowHeight = window.innerHeight;
-
-                    const popupLeft = screenX + (windowWidth - popupWidth) / 2;
-                    const popupTop = screenY + (windowHeight - popupHeight) / 2;
-
-                    const popup = window.open(
-                        paymentUrl,
-                        'Wrrapd Payment',
-                        `width=${popupWidth},height=${popupHeight},left=${popupLeft},top=${popupTop},scrollbars=yes,resizable=yes`
-                    );
-
-                    if (!popup) {
-                        payBtn.dataset.wrrapdPayInFlight = '0';
-                        payBtn.disabled = false;
-                        payBtn.removeAttribute('aria-disabled');
-                        payBtn.style.cursor = '';
-                        payBtn.style.opacity = '';
-                        payBtn.style.backgroundColor = '#f0c14b';
-                        payBtn.style.color = 'black';
-                        payBtn.textContent = 'Pay Wrrapd';
-                        alert('Please allow popups for this website to complete the payment.');
-                        return;
-                    }
-
+                    popup.location.href = paymentUrl;
                     popup.focus();
 
                     // Listen for messages from the popup (guard against duplicate callbacks)
@@ -12734,6 +12741,7 @@ Respond with ONLY the index number (0, 1, 2, etc.) of the address that matches t
 
                 } catch (error) {
                     console.error("[createWrrapdSummary] Error during payment:", error);
+                    try { popup.close(); } catch (e) { /* ignore */ }
                     const pb = document.getElementById('pay-wrrapd-btn');
                     if (pb) {
                         pb.dataset.wrrapdPayInFlight = '0';
