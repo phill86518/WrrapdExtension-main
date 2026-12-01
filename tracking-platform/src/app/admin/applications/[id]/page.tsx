@@ -306,7 +306,20 @@ export default async function AdminApplicationDetailPage({
         {app.greetingName ? ` · Greets as “${app.greetingName}”` : ""}
       </p>
 
-      {okFlash ? (
+      {okFlash === "interview" ? (
+        <p className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+          Zoom interview request sent to <strong>{app.email}</strong>
+          {app.interviewAt ? <> on {formatDateTimeNy(app.interviewAt)}</> : null}.
+        </p>
+      ) : null}
+
+      {app.interviewAt && !app.interviewSkipped && okFlash !== "interview" ? (
+        <p className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+          Zoom interview request was sent to <strong>{app.email}</strong> on {formatDateTimeNy(app.interviewAt)}.
+        </p>
+      ) : null}
+
+      {okFlash && okFlash !== "interview" ? (
         <p className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
           Action completed: <strong>{okFlash}</strong>
           {okFlash === "approve" || okFlash === "approve_without_interview"

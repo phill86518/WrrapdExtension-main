@@ -267,7 +267,7 @@ export function ApplicationReviewActions({
 
           {/* Spent one-shot actions stay visible but dimmed after use */}
           {pastInterview && status !== "under_review" ? (
-            <Spent>✓ Zoom interview requested</Spent>
+            <Spent>✓ Zoom interview email sent</Spent>
           ) : null}
           {pastApprove ? <Spent>✓ Approved for onboarding</Spent> : null}
           {pastReject ? <Spent>✓ Rejected</Spent> : null}
