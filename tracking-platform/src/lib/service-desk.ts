@@ -452,7 +452,9 @@ export async function relayOwnerReply(body: string): Promise<void> {
   const waiting = (await listServiceThreads(80)).filter(
     (thread) => thread.needsReply && !thread.optedOut && !phonesMatch(thread.phoneE164, alert),
   );
-  const target = waiting[0];
+  const autoCall = "Thanks for calling Wrrapd.";
+  const withWords = waiting.filter((thread) => !thread.lastPreview.startsWith(autoCall));
+  const target = withWords[0] || waiting[0];
   if (!target) {
     await sendTwilioSms({ toE164: alert, body: "No one is waiting on a reply." });
     return;
