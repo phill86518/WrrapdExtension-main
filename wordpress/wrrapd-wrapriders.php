@@ -508,13 +508,18 @@ function wrrapd_wrapriders_brand_logo_url() {
 	return 'https://wrrapd.com/wp-content/uploads/wrrapd-logo.png';
 }
 
-function wrrapd_wrapriders_send_email( $to, $subject, $body, $is_html = false ) {
+function wrrapd_wrapriders_send_email( $to, $subject, $body, $is_html = false, $bcc = '' ) {
 	if ( function_exists( 'wrrapd_wrapstars_send_email' ) ) {
-		return wrrapd_wrapstars_send_email( $to, $subject, $body, $is_html );
+		return wrrapd_wrapstars_send_email( $to, $subject, $body, $is_html, $bcc );
 	}
 	$headers = array( 'From: Wrrapd <' . wrrapd_wrapriders_from_email_address() . '>' );
 	if ( $is_html ) {
 		$headers[] = 'Content-Type: text/html; charset=UTF-8';
+	}
+	$bcc     = sanitize_email( (string) $bcc );
+	$to_norm = strtolower( sanitize_email( (string) $to ) );
+	if ( $bcc !== '' && is_email( $bcc ) && strtolower( $bcc ) !== $to_norm ) {
+		$headers[] = 'Bcc: ' . $bcc;
 	}
 	return wp_mail( $to, $subject, $body, $headers );
 }

@@ -93,7 +93,9 @@ function wrrapd_wrapriders_run_admin_action( $app_id, $action, $opts = array() )
 		wrrapd_wrapriders_send_email(
 			$email,
 			'WrapRider application — next step: interview',
-			"Hi {$name},\n\nThank you for applying to wrap and deliver with Wrrapd as a WrapRider. We'd like a brief conversation as the next step. We'll reach out by email or text.\n\n— Team Wrrapd\n"
+			"Hi {$name},\n\nThank you for applying to wrap and deliver with Wrrapd as a WrapRider. We'd like a brief conversation as the next step. We'll reach out by email or text.\n\n— Team Wrrapd\n",
+			false,
+			wrrapd_wrapriders_admin_notify_email()
 		);
 		return array( 'ok' => true, 'status' => 'interview' );
 	}

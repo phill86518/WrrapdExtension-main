@@ -2713,14 +2713,20 @@ add_action( 'template_redirect', 'wrrapd_wrapstars_maybe_poll_boldsign', 20 );
  * @param string       $subject Subject.
  * @param string       $body    Plain or HTML body.
  * @param bool         $is_html HTML content-type when true.
+ * @param string       $bcc     Optional BCC (e.g. admin@wrrapd.com for interview copies).
  */
-function wrrapd_wrapstars_send_email( $to, $subject, $body, $is_html = false ) {
+function wrrapd_wrapstars_send_email( $to, $subject, $body, $is_html = false, $bcc = '' ) {
 	$headers   = array(
 		$is_html ? 'Content-Type: text/html; charset=UTF-8' : 'Content-Type: text/plain; charset=UTF-8',
 	);
 	$from      = wrrapd_wrapstars_from_email_address();
 	$headers[] = 'From: Wrrapd <' . $from . '>';
 	$headers[] = 'Reply-To: ' . $from;
+	$bcc       = sanitize_email( (string) $bcc );
+	$to_norm   = strtolower( sanitize_email( (string) $to ) );
+	if ( $bcc !== '' && is_email( $bcc ) && strtolower( $bcc ) !== $to_norm ) {
+		$headers[] = 'Bcc: ' . $bcc;
+	}
 	wp_mail( $to, $subject, $body, $headers );
 }
 

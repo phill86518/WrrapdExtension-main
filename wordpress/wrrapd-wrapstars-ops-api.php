@@ -108,7 +108,13 @@ function wrrapd_wrapstars_run_admin_action( $app_id, $action, $opts = array() ) 
 		$body .= "We'd like to schedule a brief Zoom conversation as the next step in your application. ";
 		$body .= "The session may be recorded for our records. We will reach out by email and/or text message to find a time that works for you.\n\n";
 		$body .= "— WrapStars Team\n";
-		wrrapd_wrapstars_send_email( $email, 'WrapStar application — next step: Zoom interview', $body );
+		wrrapd_wrapstars_send_email(
+			$email,
+			'WrapStar application — next step: Zoom interview',
+			$body,
+			false,
+			wrrapd_wrapstars_admin_notify_email()
+		);
 		return array( 'ok' => true, 'status' => 'interview' );
 	}
 

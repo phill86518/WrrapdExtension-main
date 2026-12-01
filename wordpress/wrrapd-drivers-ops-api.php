@@ -93,7 +93,9 @@ function wrrapd_drivers_run_admin_action( $app_id, $action, $opts = array() ) {
 		wrrapd_drivers_send_email(
 			$email,
 			'JoyRider application — next step: interview',
-			"Hi {$name},\n\nThank you for applying to drive with Wrrapd. We'd like a brief conversation as the next step. We'll reach out by email or text.\n\n— JoyRiders Team\n"
+			"Hi {$name},\n\nThank you for applying to drive with Wrrapd. We'd like a brief conversation as the next step. We'll reach out by email or text.\n\n— JoyRiders Team\n",
+			false,
+			wrrapd_drivers_admin_notify_email()
 		);
 		return array( 'ok' => true, 'status' => 'interview' );
 	}
