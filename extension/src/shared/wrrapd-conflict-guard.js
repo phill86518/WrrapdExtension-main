@@ -7,9 +7,10 @@
  * items must ship to the Wrrapd hub to be gift-wrapped.
  *
  * When the shopper chooses Wrrapd (radio === "yes"):
- *   • Hide pickup / same-day / drive-up / curbside fulfillment controls
- *   • Prefer standard shipping when a shipping radio exists
- *   • Intercept trusted clicks on conflicting controls with a confirm modal
+ *   • Intercept trusted clicks on pickup / same-day controls with a confirm modal
+ *   • Do not click or hide the retailer's Pickup/Shipping controls. Best Buy
+ *     repaints the cart when those controls are rewritten, which flickers
+ *     the page for as long as Pickup stays selected.
  *
  * When they switch to "No thanks…", restore those retailer options.
  *
@@ -396,59 +397,10 @@ function findPickupControls(pickupPatterns, hideSelectors) {
   return out;
 }
 
-/** When Wrrapd is on, switch the cart to standard shipping if pickup/same-day is selected. */
-let lastShipPreferAt = 0;
-function preferShippingFulfillment(config) {
-  const now = Date.now();
-  if (now - lastShipPreferAt < 2000) return;
-
-  const nonShipChecked = document.querySelector(
-    [
-      '[data-test="InStoreFulfillment"] input[type="radio"]:checked',
-      '[data-test="sameDayDeliveryRadioInput"] input[type="radio"]:checked',
-      'input[type="radio"][value="STORE_PICKUP"]:checked',
-      'input[type="radio"][value="Same Day Delivery"]:checked',
-      'input[type="radio"][id*="instore"]:checked',
-      'input[type="radio"][id*="same-day"]:checked',
-      'input[type="radio"][id*="pickup"]:checked',
-    ].join(", "),
-  );
-  // If nothing non-shipping is selected, don't spam shipping clicks.
-  if (!nonShipChecked) {
-    const shippingAlready = document.querySelector(
-      '[data-test="ShippingFulfillment"] input[type="radio"]:checked, input[type="radio"][value="STANDARD"]:checked',
-    );
-    if (shippingAlready) return;
-  }
-
-  const selectors = config.preferShippingSelectors || DEFAULT_PREFER_SHIPPING_SELECTORS;
-  for (const sel of selectors) {
-    try {
-      const input = document.querySelector(sel);
-      if (!(input instanceof HTMLInputElement)) continue;
-      if (input.disabled) continue;
-      if (input.checked) return;
-      lastShipPreferAt = now;
-      // Untrusted click — conflict guard ignores non-trusted events.
-      input.click();
-      return;
-    } catch {
-      /* ignore */
-    }
-  }
-}
-
-function applyPickupLock(config, pickupPatterns, hideSelectors) {
-  const selected = wrrapdSelected(config.sessionPrefix);
-  if (!selected) {
-    document.querySelectorAll(`[${PICKUP_LOCK_ATTR}]`).forEach(unlockPickupControl);
-    applyShippingAddressLock(config);
-    return;
-  }
-  for (const el of findPickupControls(pickupPatterns, hideSelectors)) {
-    lockPickupControl(el);
-  }
-  preferShippingFulfillment(config);
+function applyPickupLock(config) {
+  // Clear any pickup controls an older build hid. Hiding or clicking them
+  // makes Best Buy rebuild the cart while Pickup is the selected option.
+  document.querySelectorAll(`[${PICKUP_LOCK_ATTR}]`).forEach(unlockPickupControl);
   applyShippingAddressLock(config);
 }
 
@@ -467,14 +419,13 @@ export function initWrrapdConflictGuard(config) {
 
   const pickupPatterns = config.pickupPatterns || DEFAULT_PICKUP_PATTERNS;
   const addressPatterns = config.addressPatterns || DEFAULT_ADDRESS_PATTERNS;
-  const hideSelectors = config.hideSelectors || DEFAULT_HIDE_SELECTORS;
 
   let scheduled = 0;
   const scheduleLock = () => {
     if (scheduled) cancelAnimationFrame(scheduled);
     scheduled = requestAnimationFrame(() => {
       scheduled = 0;
-      applyPickupLock(config, pickupPatterns, hideSelectors);
+      applyPickupLock(config);
     });
   };
   scheduleLock();

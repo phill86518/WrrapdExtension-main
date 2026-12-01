@@ -16,14 +16,40 @@ const PICKUP_CUE_RE =
 const SHIPPING_CUE_RE =
   /\bship\s*(it|to|ping)\b|\bships\b|\bdelivery\b|\barrives\b|\bfree shipping\b|\bstandard shipping\b|\bships to\b/i;
 
+const SHIP_CHOICE_RE = /^(ship(ping)?|ship it|ship to( home| me)?|delivery|get it shipped)\b/i;
+const PICKUP_CHOICE_RE = /^(pick[\s-]*up|store pick[\s-]*up)\b/i;
+
+function choiceLabel(el) {
+  return normalizeWhitespace(el?.textContent || el?.getAttribute?.("aria-label") || "").slice(0, 48);
+}
+
+/** A real Pickup/Shipping button, not a paragraph that merely mentions the word. */
+function hasEnabledLabeledChoice(node, re) {
+  if (!node?.querySelectorAll) return false;
+  for (const el of node.querySelectorAll(
+    "button, [role='radio'], [role='tab'], [role='option'], label, a",
+  )) {
+    const label = choiceLabel(el);
+    if (!label || !re.test(label)) continue;
+    if (el.disabled || el.getAttribute("aria-disabled") === "true") continue;
+    return true;
+  }
+  return false;
+}
+
 /**
  * Classify a cart line item's fulfillment from its DOM subtree.
+ * A line that still offers Shipping is shippable even when Pickup is the selected default.
  * @returns {"pickup"|"shipping"|"mixed"|"unknown"}
  */
 export function detectItemFulfillment(node) {
   const text = normalizeWhitespace(node?.textContent || "").toLowerCase();
   if (!text) return "unknown";
-  if (PICKUP_ONLY_RE.test(text)) return "pickup";
+  const shippingChoice = hasEnabledLabeledChoice(node, SHIP_CHOICE_RE);
+  const pickupChoice = hasEnabledLabeledChoice(node, PICKUP_CHOICE_RE);
+  if (shippingChoice && pickupChoice) return "mixed";
+  if (shippingChoice) return "shipping";
+  if (PICKUP_ONLY_RE.test(text) || pickupChoice) return "pickup";
 
   const hasPickup = PICKUP_CUE_RE.test(text);
   const hasShipping = SHIPPING_CUE_RE.test(text);

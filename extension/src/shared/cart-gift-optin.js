@@ -151,6 +151,18 @@ function removeFulfillmentNotice() {
 }
 
 function mountFulfillmentNotice(config, anchor, noticeEl) {
+  const kind = noticeEl?.getAttribute("data-wrrapd-fulfillment-notice") || "";
+  const existing = existingFulfillmentNotice();
+  // Rebuilding this notice on every cart mutation makes Best Buy repaint the
+  // whole cart while Pickup is selected. Leave the same notice in place.
+  if (
+    existing &&
+    existing.getAttribute("data-wrrapd-fulfillment-notice") === kind &&
+    anchor?.parent &&
+    existing.parentElement === anchor.parent
+  ) {
+    return;
+  }
   removeFulfillmentNotice();
   existingOptIn(config)?.remove();
   if (!anchor?.parent || !noticeEl) return;
