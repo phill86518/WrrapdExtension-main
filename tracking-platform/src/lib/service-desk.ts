@@ -350,11 +350,22 @@ type InboundInput = {
   callStatus?: string;
 };
 
-export async function recordInbound(input: InboundInput): Promise<ServiceThread | null> {
+export type InboundResult = { thread: ServiceThread | null; fresh: boolean };
+
+export function supportAlertE164(): string | null {
+  return toUsE164(process.env.SUPPORT_ALERT_SMS_TO || "");
+}
+
+export function isSupportAlertPhone(phoneRaw: string): boolean {
+  const alert = supportAlertE164();
+  return Boolean(alert && phonesMatch(alert, phoneRaw));
+}
+
+export async function recordInbound(input: InboundInput): Promise<InboundResult> {
   const e164 = toUsE164(input.fromRaw);
-  if (!e164 || !input.sid) return null;
+  if (!e164 || !input.sid) return { thread: null, fresh: false };
   const ourNumber = twilioCreds()?.from;
-  if (ourNumber && phonesMatch(ourNumber, e164)) return null;
+  if (ourNumber && phonesMatch(ourNumber, e164)) return { thread: null, fresh: false };
 
   const ref = threadRef(e164);
   const msgRef = ref.collection("messages").doc(input.sid);
@@ -362,7 +373,10 @@ export async function recordInbound(input: InboundInput): Promise<ServiceThread 
   const existingMsg = await msgRef.get();
   if (existingMsg.exists) {
     const threadSnap = await ref.get();
-    return threadSnap.exists ? asThread(threadSnap.id, threadSnap.data() as Record<string, unknown>) : null;
+    return {
+      thread: threadSnap.exists ? asThread(threadSnap.id, threadSnap.data() as Record<string, unknown>) : null,
+      fresh: false,
+    };
   }
 
   const threadSnap = await ref.get();
@@ -407,7 +421,47 @@ export async function recordInbound(input: InboundInput): Promise<ServiceThread 
     updatedAt: now,
   };
   await ref.set(next, { merge: true });
-  return asThread(phoneDocId(e164), next);
+  return { thread: asThread(phoneDocId(e164), next), fresh: true };
+}
+
+/** Text the owner the customer message so a reply from their phone can answer it. */
+export async function notifyOwnerOfWaitingThread(thread: ServiceThread, preview: string): Promise<void> {
+  const alert = supportAlertE164();
+  if (!alert || !thread.needsReply || thread.optedOut) return;
+  if (phonesMatch(alert, thread.phoneE164)) return;
+  const who =
+    thread.displayName && !phonesMatch(thread.displayName, thread.phoneE164)
+      ? `${thread.displayName} ${formatUsPhone(thread.phoneE164)}`
+      : formatUsPhone(thread.phoneE164);
+  const text = preview.trim() || "Message";
+  await sendTwilioSms({
+    toE164: alert,
+    body: `Wrrapd ${who}: ${text.slice(0, 320)}\nReply to this text to answer them.`,
+  });
+}
+
+/** A text from the owner's phone answers the customer who is waiting. */
+export async function relayOwnerReply(body: string): Promise<void> {
+  const alert = supportAlertE164();
+  if (!alert) return;
+  const text = body.trim();
+  if (!text) {
+    await sendTwilioSms({ toE164: alert, body: "Write a reply to send." });
+    return;
+  }
+  const waiting = (await listServiceThreads(80)).filter(
+    (thread) => thread.needsReply && !thread.optedOut && !phonesMatch(thread.phoneE164, alert),
+  );
+  const target = waiting[0];
+  if (!target) {
+    await sendTwilioSms({ toE164: alert, body: "No one is waiting on a reply." });
+    return;
+  }
+  await replyOnThread({ phoneRaw: target.phoneE164, body: text, actor: "Phone" });
+  await sendTwilioSms({
+    toE164: alert,
+    body: `Sent to ${formatUsPhone(target.phoneE164)}.`,
+  });
 }
 
 export async function attachRecording(callSid: string, fromRaw: string, recordingUrl: string): Promise<void> {

@@ -253,13 +253,7 @@ async function alertTeam(thread: ServiceThread, reason: string, lastText: string
   const origin = getPublicOrigin();
   const link = `${origin}/admin/service?phone=${encodeURIComponent(thread.phoneE164)}`;
   const label = `${thread.displayName} (${thread.audienceLabel}, ${formatUsPhone(thread.phoneE164)})`;
-  const smsTo = process.env.SUPPORT_ALERT_SMS_TO?.trim();
-  if (smsTo) {
-    await sendTwilioSms({
-      toE164: smsTo,
-      body: `Wrrapd line needs you: ${label}. ${reason}. "${lastText.slice(0, 90)}" ${link}`,
-    }).catch((err) => console.error("[support-ai] alert sms failed", err));
-  }
+  // The text to the owner's phone is sent once by the Twilio webhook, after this hand-off.
   const emailTo = (process.env.SUPPORT_ALERT_EMAIL || process.env.NOTIFY_ADMIN_ORDER_EMAILS || "")
     .split(",")
     .map((s) => s.trim())

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { logSystemSms, recordInbound } from "@/lib/service-desk";
+import { logSystemSms, notifyOwnerOfWaitingThread, recordInbound } from "@/lib/service-desk";
 import { resolvePublicOrigin } from "@/lib/public-origin";
 import { readTwilioForm, sendTwilioSms, twilioRequestTrusted, twiml } from "@/lib/twilio-rest";
 
@@ -15,16 +15,18 @@ export async function POST(request: NextRequest) {
   const callSid = params.CallSid || "";
   const from = params.From || "";
   try {
-    const thread = await recordInbound({
+    const inbound = await recordInbound({
       sid: callSid,
       fromRaw: from,
       channel: "voice",
       body: "Phone call",
       callStatus: params.CallStatus || "ringing",
     });
-    if (thread && !thread.optedOut) {
+    const thread = inbound.thread;
+    if (inbound.fresh && thread && !thread.optedOut) {
       const sent = await sendTwilioSms({ toE164: thread.phoneE164, body: CALL_TEXT });
       await logSystemSms(thread.phoneE164, CALL_TEXT, sent.sid);
+      await notifyOwnerOfWaitingThread({ ...thread, needsReply: true }, "Phone call");
     }
   } catch (err) {
     console.error("[twilio/voice] store failed", err);
