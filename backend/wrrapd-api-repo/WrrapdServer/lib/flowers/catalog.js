@@ -22,6 +22,8 @@ const CLASSIC_DISCLAIMER =
 const zipCache = new Map();
 /** Global offer lookup for checkout validation */
 const offerById = new Map();
+/** ZIPs currently refreshing Stop & Shop live catalog in the background */
+const stopAndShopRefreshInFlight = new Set();
 
 /**
  * Offers are persisted so a shopper's chosen bouquet still validates at payment
@@ -331,6 +333,99 @@ function rehydrateOffersFromCache(cached) {
   }
 }
 
+/**
+ * Serve whatever shoppers last saw for Stop & Shop immediately, then refresh
+ * live in the background. Never block the wrap modal on ZenRows.
+ */
+function serveStopAndShopLastDisplayed(zip, store) {
+  const stopandshop = require('./stopandshop');
+  let selected = stopandshop.latestDisplayedCandidates(store).items;
+  let source = 'last_displayed';
+  if (!selected.length) {
+    selected = stopandshop.fallbackCandidates(store);
+    source = 'stopandshop_seed';
+  }
+  selected = dedupeDistinctBouquets(selected);
+  const offers = toOffers(selected);
+  const choices = offers.map((o, i) => publicChoice(o, i));
+  const payload = {
+    status: 'ok',
+    choices,
+    message: null,
+    source,
+    disclaimer: null,
+  };
+  const offerMap = new Map(offers.map((o) => [o.offerId, o]));
+  // Persist as last-displayed when we only had the seed (first boot).
+  if (source === 'stopandshop_seed') {
+    stopandshop.saveLatestDisplayed(selected);
+  }
+  scheduleStopAndShopBackgroundRefresh(zip);
+  return cachePayload(zip, payload, offerMap);
+}
+
+function scheduleStopAndShopBackgroundRefresh(postalCode) {
+  const zip = storesLib.normZip(postalCode);
+  if (!zip || stopAndShopRefreshInFlight.has(zip)) return;
+  stopAndShopRefreshInFlight.add(zip);
+  setImmediate(() => {
+    rebuildStopAndShopCatalogLive(zip)
+      .catch((e) =>
+        console.warn('[flowers-catalog] Stop & Shop background refresh failed', zip, e.message),
+      )
+      .finally(() => stopAndShopRefreshInFlight.delete(zip));
+  });
+}
+
+async function rebuildStopAndShopCatalogLive(zip) {
+  const stopandshop = require('./stopandshop');
+  const { byRetailer } = await storesLib.nearestStoresForZip(zip);
+  const store = byRetailer.stopandshop;
+  if (!store) return;
+  const result = await scrape.fetchBouquetsForStore(store);
+  let selected = dedupeDistinctBouquets(result.items || []);
+  if (!selected.length) {
+    selected = stopandshop.latestDisplayedCandidates(store).items;
+  }
+  if (!selected.length) {
+    selected = stopandshop.fallbackCandidates(store);
+  }
+  selected = dedupeDistinctBouquets(selected);
+  if (selected.length < MIN_CHOICES) {
+    const pad = stopandshop.fallbackCandidates(store);
+    const usedSku = new Set(selected.map((c) => String(c.sku || '')));
+    for (const c of pad) {
+      if (selected.length >= MIN_CHOICES) break;
+      if (usedSku.has(String(c.sku || ''))) continue;
+      selected.push(c);
+      usedSku.add(String(c.sku || ''));
+    }
+  }
+  const source = result.scrapeFailed ? 'stopandshop_last_or_seed' : 'stopandshop_live';
+  if (!result.scrapeFailed && selected.length) {
+    stopandshop.saveLatestDisplayed(selected);
+  }
+  const offers = toOffers(selected);
+  const choices = offers.map((o, i) => publicChoice(o, i));
+  const payload = {
+    status: 'ok',
+    choices,
+    message: null,
+    source,
+    disclaimer: null,
+  };
+  const offerMap = new Map(offers.map((o) => [o.offerId, o]));
+  cachePayload(zip, payload, offerMap);
+  console.log(
+    '[flowers-catalog] Stop & Shop background refresh done',
+    zip,
+    'source=',
+    source,
+    'count=',
+    choices.length,
+  );
+}
+
 async function buildCatalogForZip(postalCode) {
   const zip = storesLib.normZip(postalCode);
   if (zip.length !== 5) {
@@ -342,13 +437,35 @@ async function buildCatalogForZip(postalCode) {
   }
 
   const cached = zipCache.get(zip);
+  const isStopAndShopCatalog =
+    cached &&
+    cached.source &&
+    /stopandshop|last_displayed/.test(String(cached.source));
   if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
     rehydrateOffersFromCache(cached);
+    if (isStopAndShopCatalog) scheduleStopAndShopBackgroundRefresh(zip);
     return {
       status: cached.status,
       choices: cached.choices,
       message: cached.message,
       source: cached.source,
+      disclaimer: cached.disclaimer,
+    };
+  }
+
+  // Past TTL: Stop & Shop keeps serving what shoppers last saw; live refresh is background-only.
+  if (
+    isStopAndShopCatalog &&
+    cached.choices?.length &&
+    cached.status === 'ok'
+  ) {
+    rehydrateOffersFromCache(cached);
+    scheduleStopAndShopBackgroundRefresh(zip);
+    return {
+      status: cached.status,
+      choices: cached.choices,
+      message: cached.message,
+      source: 'last_displayed',
       disclaimer: cached.disclaimer,
     };
   }
@@ -364,12 +481,15 @@ async function buildCatalogForZip(postalCode) {
     });
   }
 
+  // Nassau / Stop & Shop: never wait on live scrape for the HTTP response.
+  if (byRetailer.stopandshop) {
+    return serveStopAndShopLastDisplayed(zip, byRetailer.stopandshop);
+  }
+
   const byRetailerCandidates = { publix: [], sams: [], stopandshop: [] };
   let anyLive = false;
   let anyScrapeFailed = false;
-  const floralRetailers = byRetailer.stopandshop
-    ? ['stopandshop']
-    : ['publix', 'sams'];
+  const floralRetailers = ['publix', 'sams'];
   await Promise.all(
     active
       .filter(([retailer]) => floralRetailers.includes(retailer))

@@ -2,14 +2,30 @@
  * Stop & Shop floral vendor for Nassau County (NY) / Elmont hub.
  * Store of choice: 460 Franklin Avenue, Elmont NY 11003.
  *
+ * Workflow: always serve the last version that was displayed to shoppers
+ * immediately; refresh live (ZenRows) in the background and overwrite that
+ * last-displayed catalog when the scrape succeeds. Never block the modal on
+ * a cold live scrape.
+ *
  * Live scrape (ZenRows JS render):
  *  1) Bouquet search → real names + sale prices for ~$15–$20 bouquets only
- *  2) Each product page → Peapod CDN photo
- * Shopper UI shows the Stop & Shop product name (not anonymous Bouquet #N).
+ *  2) Each product page → Peapod CDN photo (skip when last-displayed / map has URL)
+ * Shopper UI shows the scraped product name with the chain name stripped.
  * catalog.js still adds the usual $2.00 Wrrapd markup.
  */
+const fs = require('fs');
+const path = require('path');
 const zipCounty = require('../zip-county');
 const deliveryHubs = require('../delivery-hubs');
+
+/** Last catalog that was actually shown to shoppers (survives PM2 restart). */
+const LATEST_DISPLAYED_FILE = path.join(
+  __dirname,
+  '..',
+  '..',
+  'data',
+  'flowers-stopandshop-latest-displayed.json',
+);
 
 const CAP_MIN = 14.99;
 const CAP_MAX = 20.0;
@@ -360,21 +376,95 @@ async function scrapeProductImage(productUrl) {
   return m ? m[0] : '';
 }
 
+function knownImageForSku(sku) {
+  const latest = loadLatestDisplayedRaw();
+  const fromLatest = (latest.items || []).find((r) => String(r.sku) === String(sku));
+  if (fromLatest?.imageUrl && String(fromLatest.imageUrl).startsWith('http')) {
+    return String(fromLatest.imageUrl);
+  }
+  const known = SEARCH_FALLBACK.find((r) => String(r.sku) === String(sku));
+  return known?.imageUrl || '';
+}
+
+function loadLatestDisplayedRaw() {
+  try {
+    const j = JSON.parse(fs.readFileSync(LATEST_DISPLAYED_FILE, 'utf8'));
+    if (j && Array.isArray(j.items) && j.items.length) return j;
+  } catch {
+    /* first run */
+  }
+  return { items: [], at: 0 };
+}
+
+/**
+ * Candidates from the last catalog that shoppers actually saw.
+ * Prefer this over a cold live scrape so the wrap modal never hangs.
+ */
+function latestDisplayedCandidates(store) {
+  const s = store || ELMONT_STORE;
+  const raw = loadLatestDisplayedRaw();
+  const items = (raw.items || [])
+    .filter((c) => c && c.sku && inRetailBand(c.retailPrice) && c.imageUrl)
+    .map((c) =>
+      withStoreFields(
+        {
+          sku: String(c.sku),
+          title: c.title,
+          retailPrice: Number(c.retailPrice),
+          imageUrl: c.imageUrl,
+          productUrl: c.productUrl || '',
+          isRose: !!c.isRose,
+          priceFallback: false,
+        },
+        s,
+      ),
+    );
+  return { items, at: Number(raw.at) || 0 };
+}
+
+function saveLatestDisplayed(items) {
+  const list = (items || [])
+    .filter((c) => c && c.sku && c.imageUrl && String(c.imageUrl).startsWith('http'))
+    .slice(0, MAX_LIVE)
+    .map((c) => ({
+      sku: String(c.sku),
+      title: c.title,
+      retailPrice: Number(c.retailPrice),
+      imageUrl: c.imageUrl,
+      productUrl: c.productUrl || '',
+      isRose: !!c.isRose,
+    }));
+  if (list.length < 4) return;
+  try {
+    const dir = path.dirname(LATEST_DISPLAYED_FILE);
+    fs.mkdirSync(dir, { recursive: true });
+    const tmp = `${LATEST_DISPLAYED_FILE}.tmp`;
+    fs.writeFileSync(
+      tmp,
+      JSON.stringify({ at: Date.now(), items: list }, null, 2),
+    );
+    fs.renameSync(tmp, LATEST_DISPLAYED_FILE);
+    console.log(
+      '[flowers-stopandshop] saved last-displayed catalog',
+      list.length,
+      list.map((i) => i.sku).join(','),
+    );
+  } catch (e) {
+    console.warn('[flowers-stopandshop] save last-displayed failed', e.message);
+  }
+}
+
 async function enrichImages(candidates) {
   const list = Array.isArray(candidates) ? candidates.slice(0, MAX_LIVE) : [];
   const out = [];
-  // Sequential to avoid ZenRows rate spikes; still real-time for the modal prefetch.
+  // Prefer last-displayed / known peapod URLs first; only hit product pages when needed.
   for (const c of list) {
     let imageUrl = c.imageUrl && c.imageUrl.startsWith('http') && !c.imageUrl.startsWith('data:')
       ? c.imageUrl
       : '';
+    if (!imageUrl) imageUrl = knownImageForSku(c.sku);
     if (!imageUrl) {
       imageUrl = await scrapeProductImage(c.productUrl);
-    }
-    // Known peapod map from last successful scrapes
-    if (!imageUrl) {
-      const known = SEARCH_FALLBACK.find((r) => r.sku === c.sku);
-      if (known?.imageUrl) imageUrl = known.imageUrl;
     }
     if (!imageUrl) continue; // never ship classic Publix stand-ins for Stop & Shop
     out.push({ ...c, imageUrl });
@@ -383,6 +473,7 @@ async function enrichImages(candidates) {
 }
 
 /**
+ * Live ZenRows scrape. Call from background refresh only — not on the request path.
  * @returns {Promise<{ items: object[], scrapeFailed: boolean }>}
  */
 async function fetchBouquets(store) {
@@ -417,18 +508,31 @@ async function fetchBouquets(store) {
     scrapeFailed = true;
   }
 
-  if (!items.length) {
-    scrapeFailed = true;
-    items = fallbackCandidates(s).filter((c) => c.imageUrl && c.imageUrl.startsWith('http'));
+  if (items.length) {
+    saveLatestDisplayed(items);
+    return { items, scrapeFailed: false };
+  }
+
+  scrapeFailed = true;
+  const last = latestDisplayedCandidates(s).items;
+  if (last.length) {
     console.warn(
-      '[flowers-stopandshop] using peapod-backed fallback catalog',
-      items.length,
+      '[flowers-stopandshop] live failed — returning last displayed',
+      last.length,
       'for',
       s.storeId,
     );
+    return { items: last, scrapeFailed: true };
   }
 
-  return { items, scrapeFailed };
+  items = fallbackCandidates(s).filter((c) => c.imageUrl && c.imageUrl.startsWith('http'));
+  console.warn(
+    '[flowers-stopandshop] using peapod-backed seed catalog',
+    items.length,
+    'for',
+    s.storeId,
+  );
+  return { items, scrapeFailed: true };
 }
 
 function storeForZip(postalCode, origin, haversineMiles) {
@@ -442,6 +546,22 @@ function storeForZip(postalCode, origin, haversineMiles) {
   return s;
 }
 
+// Boot seed: if nothing was ever displayed, persist the peapod catalog so the
+// first shopper never waits on a cold ZenRows scrape.
+(function seedLatestDisplayedIfMissing() {
+  try {
+    if (fs.existsSync(LATEST_DISPLAYED_FILE)) return;
+    saveLatestDisplayed(
+      SEARCH_FALLBACK.map((r) => ({
+        ...r,
+        title: cleanShopName(r.title),
+      })),
+    );
+  } catch {
+    /* ignore */
+  }
+})();
+
 module.exports = {
   CAP_MIN,
   CAP_MAX,
@@ -453,6 +573,8 @@ module.exports = {
   fetchBouquets,
   parseSearchTiles,
   fallbackCandidates,
+  latestDisplayedCandidates,
+  saveLatestDisplayed,
   inRetailBand,
   isBouquetTitle,
   cleanShopName,

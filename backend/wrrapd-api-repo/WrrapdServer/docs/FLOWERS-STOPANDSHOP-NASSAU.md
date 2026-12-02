@@ -22,11 +22,15 @@ full scraped title). Customer UI shows the bouquet **description only**
 - Scraped bouquet **descriptions** with the chain name stripped (e.g. “Signature Stems Bouquet”).
 - **Real Peapod CDN photos** from each product page.
 
-## Source of products
+## Source of products (last-displayed first — required workflow)
 
-1. Live ZenRows scrape of `https://stopandshop.com/product-search/bouquet` → names + sale prices.
-2. Live ZenRows scrape of each product page → `i5.peapod.com` image.
-3. If scrape fails: peapod-backed fallback SKUs (same names/prices/photos from the last good scrape).
+**Always serve the last version that was displayed to shoppers immediately.**
+Never block the wrap modal / `/api/flowers/catalog` on a live ZenRows scrape.
+
+1. **HTTP path:** return `data/flowers-stopandshop-latest-displayed.json` (or in-memory ZIP cache of that set) in milliseconds → modal leaves “Finding a lovely bouquet…”.
+2. **Background:** live ZenRows search + product photos; on success overwrite the last-displayed file and ZIP cache.
+3. **Cold boot:** peapod-backed seed SKUs are written as last-displayed so the first request still returns instantly.
+4. Live scrape details: search page → names/prices; product pages → `i5.peapod.com` when the SKU has no known photo yet.
 
 No classic Publix stand-in photos for Nassau.
 
