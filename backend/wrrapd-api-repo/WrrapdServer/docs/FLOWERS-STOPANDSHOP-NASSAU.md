@@ -8,11 +8,18 @@
 
 Activated giftee ZIPs in **Nassau County, NY**, and any ZIP whose closest active delivery hub is the Elmont hub. Jacksonville / Duval still uses Publix + Sam’s.
 
+## Hard rule — never name the flower vendor to customers
+
+Shoppers must **never** see which grocery store supplies the flowers (Stop & Shop,
+Publix, Sam’s, etc.). That is ops-only on the server offer (`retailer`, `storeName`,
+full scraped title). Customer UI shows the bouquet **description only**
+(e.g. “Signature Stems Bouquet”), never “Stop & Shop …”.
+
 ## What shoppers see
 
 - **Only bouquets** in about the **$15–$20 retail** band (inclusive of $14.99–$20.00).
 - Usual Wrrapd markup: **+$2.00** (`scrape.MARKUP`) → charged ≈ $16.99–$22.00.
-- **Real Stop & Shop product names** (e.g. “Stop & Shop Signature Stems Bouquet”), not anonymous Bouquet #N.
+- Scraped bouquet **descriptions** with the chain name stripped (e.g. “Signature Stems Bouquet”).
 - **Real Peapod CDN photos** from each product page.
 
 ## Source of products

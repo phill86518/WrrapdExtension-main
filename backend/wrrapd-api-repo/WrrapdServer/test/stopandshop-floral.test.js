@@ -84,18 +84,20 @@ test('parseSearchTiles keeps only $15–$20 bouquets with shop names', () => {
   assert.ok(rows.some((r) => /Signature Stems/i.test(r.title)));
 });
 
-test('public Stop & Shop choices keep the shop product name', () => {
+test('public Stop & Shop choices keep the description but never the chain name', () => {
   const titled = catalog.publicChoice(
     {
       offerId: 'abc',
       retailer: 'stopandshop',
-      title: 'Stop & Shop Signature Stems Bouquet',
+      title: stopandshop.cleanShopName('Stop & Shop Signature Stems Bouquet'),
       imageUrl: 'https://i5.peapod.com/c/XP/XPX5G.png',
       chargedPrice: 18.99,
     },
     0,
   );
-  assert.equal(titled.title, 'Stop & Shop Signature Stems Bouquet');
+  assert.equal(titled.title, 'Signature Stems Bouquet');
+  assert.equal(/stop\s*&\s*shop/i.test(titled.title), false);
+  assert.equal(stopandshop.cleanShopName('Stop & Shop Red Roses Bouquet'), 'Red Roses Bouquet');
   const anon = catalog.publicChoice(
     {
       offerId: 'def',

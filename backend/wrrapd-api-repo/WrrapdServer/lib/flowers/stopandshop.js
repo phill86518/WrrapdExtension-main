@@ -102,9 +102,15 @@ function isRoseTitle(title) {
   return /\brose|\broses\b/i.test(String(title || ''));
 }
 
+/**
+ * Shopper-facing title: keep the bouquet description, never the retailer name.
+ * Customers must not learn which grocery store supplies the flowers.
+ */
 function cleanShopName(title) {
   return String(title || '')
     .replace(/\s*[|–-]\s*Stop\s*&\s*Shop.*$/i, '')
+    .replace(/\bStop\s*&\s*Shop\b/gi, '')
+    .replace(/\bStop\s+and\s+Shop\b/gi, '')
     .replace(/\s+-\s+\d+\s*(ea|stems|bunch).*$/i, '')
     .replace(/\s+/g, ' ')
     .trim()

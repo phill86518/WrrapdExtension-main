@@ -65,15 +65,17 @@ function chargedPrice(retail) {
 
 /**
  * Shopper-facing choice.
- * Publix/Sam's stay anonymous ("Bouquet #N"). Stop & Shop shows the real
- * product name from the store page (Nassau vendor of choice).
+ * Never name the floral retailer (Publix, Sam's, Stop & Shop, …) — that stays
+ * ops-only on the offer. Nassau Stop & Shop uses the scraped bouquet description
+ * with the chain name stripped (e.g. "Signature Stems Bouquet"). Other retailers
+ * stay anonymous as "Bouquet #N".
  */
 function publicChoice(offer, index) {
-  const stopAndShop =
+  const stopDesc =
     offer && offer.retailer === 'stopandshop' && String(offer.title || '').trim();
   return {
     offerId: offer.offerId,
-    title: stopAndShop || `Bouquet #${index + 1}`,
+    title: stopDesc || `Bouquet #${index + 1}`,
     imageUrl: offer.imageUrl,
     price: offer.chargedPrice,
     designKey: offer.designKey || null,

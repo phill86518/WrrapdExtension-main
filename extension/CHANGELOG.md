@@ -58,7 +58,7 @@ Dropped "(currently limited to Jacksonville, FL)" from the wrap-modal ZIP label 
 
 ### E. Stop & Shop flowers for Nassau (server, Dec 2, 2026)
 
-Nassau / Elmont-hub ZIPs use Stop & Shop at 460 Franklin Avenue, Elmont NY for flowers only — bouquets about $15–$20 retail + $2 markup. See `WrrapdServer/docs/FLOWERS-STOPANDSHOP-NASSAU.md`.
+Nassau / Elmont-hub ZIPs use Stop & Shop at 460 Franklin Avenue, Elmont NY for flowers only — bouquets about $15–$20 retail + $2 markup. Live scrape for names/prices/Peapod photos; shopper titles keep the bouquet description and **never** the chain name. See `WrrapdServer/docs/FLOWERS-STOPANDSHOP-NASSAU.md`.
 
 ---
 
