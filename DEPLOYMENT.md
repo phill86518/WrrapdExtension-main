@@ -129,7 +129,7 @@ gcloud run services describe wrrapd-tracking \
 
 ---
 
-## 5) On Windows — Chrome extension — **only if `extension/` changed**
+## 6) On Windows — Chrome extension — **only if `extension/` changed**
 
 Authoritative clone (example paths):
 

@@ -64,7 +64,7 @@ Then Chrome → Extensions → Wrrapd → **Reload**. (`git restore extension/` 
 - **Yes, on the GCP VM** after backend deploys, when **`WrrapdServer`** code or config changed: `pm2 restart wrrapd-server` (step 3 above). Pay endpoints, proxies, health, etc. pick up changes only after restart.
 - **No on Windows** for normal flow — Windows does not run `wrrapd-server` for production.
 - **Extension-only** pull + build on Windows: **no** server restart (Chrome loads the rebuilt `content*.js` bundles after Reload).
-- **Tracking-platform only** (Cloud Run): **no** `pm2` — deploy the new Cloud Run image (step 4).
+- **Tracking-platform only** (Cloud Run): **no** `pm2` — deploy the new Cloud Run image (step 5).
 
 ## Workflow meaning
 
