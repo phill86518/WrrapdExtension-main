@@ -1,0 +1,42 @@
+---
+description: SiteGround MU updates — agent overwrites existing files via mu-deploy; never make Roger hand-paste.
+alwaysApply: true
+---
+
+# SiteGround MU deploy — replace existing files (agent does it)
+
+Roger must **not** be told to open SiteGround File Manager and paste/upload MU plugin contents for normal hire or consumer updates. That wasted months of his time. The agent **overwrites the same filenames** on SiteGround after GitHub has the change.
+
+## Required sequence when `wordpress/` MU-manifest files change
+
+1. Edit the **existing** repo files under `wordpress/` (same basenames as live `mu-plugins/`).
+2. On the GCP VM: `git add` those paths → `git commit` → **`git push origin main`** (no `git pull` first unless Roger asked).
+3. Agent runs **MU Deploy** on live **wrrapd.com** (plugin `wrrapd-mu-deploy`). It pulls raw files from GitHub `main` and **`file_put_contents` overwrites** existing paths, including:
+   - `/home/customer/www/apply.wrrapd.com/public_html/wp-content/mu-plugins`
+   - `/home/customer/www/wrrapd.com/public_html/wp-content/mu-plugins`
+   - related apply/wrapstars mu-plugins dirs when present
+4. Confirm the JSON `results` show `ok: true` for each file → apply (and other targets). Tell Roger it is live — do **not** add “now paste into File Manager.”
+
+## How to run (agent)
+
+- Endpoint: `POST https://wrrapd.com/wp-json/wrrapd/v1/mu-deploy/run`
+- Header: `X-Wrrapd-Mu-Deploy-Token` = value of `WRRAPD_MU_DEPLOY_TOKEN` in live plugin  
+  `wp_plugin_get_file` → slug `wrrapd-mu-deploy`, file `wrrapd-mu-deploy.php` (or the same define already on SiteGround).
+- Body examples:
+  - Hire only: `{"scope":"hire"}` or `{"scope":"hire","files":["wrrapd-drivers.php",…]}`
+  - Shopper only: `{"scope":"consumer"}`
+  - Both: `{"scope":"auto"}` or omit scope
+- Probe: `GET https://wrrapd.com/wp-json/wrrapd/v1/mu-deploy/probe` with the same token.
+- Optional cache flush route exists on the same plugin (`/mu-deploy/flush-caches`) when needed.
+
+## Hard rules for agents
+
+- **Replace / modify existing MU files.** Do not create new MU plugins, “fix once” plugins, or sibling files to ship a content change.
+- **Do not** instruct Roger to manually replace file contents in File Manager when mu-deploy covers the file.
+- Manual File Manager is **last resort only**: file not in the mu-deploy manifest, deployer returns write failure, or Roger explicitly asks to paste.
+- Repo `wordpress/README.md` File Manager steps are legacy fallback — prefer this rule over those paste instructions.
+
+## Hire vs consumer manifest (basenames)
+
+- **hire:** wrapstars / drivers / wrapriders PHP+CSS+JS+ops-api (+ boldsign) — live on **apply.wrrapd.com**
+- **consumer:** orders-bridge, landings, seasonal, account/auth CSS, gift-wrap popup, etc. — live on **wrrapd.com**

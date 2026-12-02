@@ -11,8 +11,9 @@ Whenever possible, fix problems by **changing contents of files that already exi
 
 1. Name the **existing** path (repo and/or live SiteGround path).
 2. Say **exactly which contents** must change (field, function, string, block).
-3. Prefer overwrite / paste into that file over adding a sibling file.
-4. New files only when the user explicitly asks, or when no existing file can hold the change.
+3. Prefer overwrite of that same file over adding a sibling file.
+4. For SiteGround `mu-plugins/` covered by **Wrrapd MU Deploy**: the **agent** overwrites live files after `git push` — see [wrrapd-siteground-mu-deploy.mdc](./wrrapd-siteground-mu-deploy.mdc). Do **not** ask Roger to paste those contents in File Manager.
+5. New files only when the user explicitly asks, or when no existing file can hold the change.
 
 ## Examples
 

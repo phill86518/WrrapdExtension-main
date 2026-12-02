@@ -13,7 +13,8 @@ Human-readable **copy-paste blocks** (same order): monorepo **[DEPLOYMENT.md](..
 2. **VM — GitHub push first:** `cd /home/phill/wrrapd-GCP` → `git status` → `git add -A` → `git commit -m "…"` (skip commit if nothing to commit) → `git push origin main`.  
    - Do **not** put `git pull origin main` before this unless the user explicitly asked to merge remote changes onto the VM first.
 3. **VM — Pay / API server (`wrrapd-server`):** Only when **`backend/wrrapd-api-repo/WrrapdServer`** (or its deps) changed — extension-only or tracking-only skips this. Commands: `cd /home/phill/wrrapd-GCP/backend/wrrapd-api-repo/WrrapdServer` → `npm install` → `pm2 restart wrrapd-server` → `curl -sS http://127.0.0.1:8080/health` (optional: `pm2 logs wrrapd-server --lines 80`). This runs on the **GCP VM**, not on Windows.
-4. **VM — Tracking (Cloud Run):** Only when **`tracking-platform/`** changed. **GCP project ID is always the literal `wrrapd-chrome-extension`** — never derive it with `gcloud config get-value project`, never guess, never use `wrrapd-logins` for Cloud Run/Cloud Build. Use exactly this block:
+4. **VM / agent — SiteGround MU (WordPress):** Only when **`wordpress/`** files in the MU deploy manifest changed. After push, the **agent** runs `POST https://wrrapd.com/wp-json/wrrapd/v1/mu-deploy/run` (`scope` `hire`, `consumer`, or `auto`) and **overwrites existing** `mu-plugins/` on apply / wrrapd.com. **Never** tell Roger to hand-paste those files in File Manager. Full rule: [wrrapd-siteground-mu-deploy.mdc](./wrrapd-siteground-mu-deploy.mdc).
+5. **VM — Tracking (Cloud Run):** Only when **`tracking-platform/`** changed. **GCP project ID is always the literal `wrrapd-chrome-extension`** — never derive it with `gcloud config get-value project`, never guess, never use `wrrapd-logins` for Cloud Run/Cloud Build. Use exactly this block:
 
    ```bash
    cd /home/phill/wrrapd-GCP
@@ -38,7 +39,7 @@ Human-readable **copy-paste blocks** (same order): monorepo **[DEPLOYMENT.md](..
 | VM host | `wrrapd-server-1` (`admin_@34.58.136.32`) |
 | Separate IAM-only project (logins) — **not** for deploys | `wrrapd-logins` |
 
-## After steps 1–4 (Windows — extension build; **not** the GCP VM)
+## After steps 1–5 (Windows — extension build; **not** the GCP VM)
 
 - **Authoritative Windows clone (Roger):**  
   `C:\Roger_Documents\Wrap-O-Matic\WRRAPD\CHROME EXTENSION\WrrapdExtension-main (main)`  

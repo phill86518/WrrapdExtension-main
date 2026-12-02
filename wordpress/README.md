@@ -1,16 +1,20 @@
 # WordPress bridge — claim + “Review Wrrapd Orders”
 
-This folder is **not** loaded by WordPress automatically. Copy **`wrrapd-orders-bridge.php`** into your site’s **`wp-content/mu-plugins/`** directory (create `mu-plugins` if it does not exist). Must-use plugins run on every request and cannot be disabled from the admin UI.
+This folder is the **source** for live SiteGround **`wp-content/mu-plugins/`** (must-use plugins). Must-use plugins run on every request and cannot be disabled from the admin UI.
 
-Also copy the **`logos/`** folder next to that file: **`wp-content/mu-plugins/logos/*.png`** (Ulta, LEGO, Target, Amazon wheel images). Without those PNGs, the site still works but uses favicon fallbacks.
+**Normal deploy (agents):** edit existing files here → `git push origin main` from the GCP VM → run **Wrrapd MU Deploy** on wrrapd.com so it **overwrites the same filenames** on SiteGround (including **apply.wrrapd.com**). Do **not** ask Roger to paste file contents in File Manager for files in the MU Deploy manifest. Rule: [`.cursor/rules/wrrapd-siteground-mu-deploy.mdc`](../.cursor/rules/wrrapd-siteground-mu-deploy.mdc) and [DEPLOYMENT.md](../DEPLOYMENT.md) §4.
+
+Also keep the **`logos/`** folder next to those MU files: **`wp-content/mu-plugins/logos/*.png`** (Ulta, LEGO, Target, Amazon wheel images). Without those PNGs, the site still works but uses favicon fallbacks.
 
 **My Account styling** also requires **`wrrapd-account-critical.css`** in the same **`mu-plugins/`** folder (loads in the page footer so it wins over User Registration plugin CSS). Without it, `/my-account-2/` stays on the default purple avatar / blue button look even if Additional CSS is pasted.
 
-**This monorepo workspace vs SiteGround:** Cursor/GitHub hold the **source** files under **`wordpress/`**. SiteGround is the **live** WordPress disk. Nothing updates there until you **upload** (File Manager), use **Git deploy** if SiteGround offers it, or copy by SSH. There is no automatic link unless you set one up.
+**This monorepo workspace vs SiteGround:** Cursor/GitHub hold the source under **`wordpress/`**. Live disk updates via **MU Deploy** (preferred) after push. File Manager paste is **legacy fallback only**.
 
-## Deploy MU-plugin + logos to production (copy-paste)
+## Deploy MU-plugin + logos to production
 
-**Why the site looked unchanged:** GitHub and this repo are updated, but **wrrapd.com still has the old files** until you copy them onto the WordPress host and clear cache.
+**Preferred:** MU Deploy after push (see above). Manual steps below are **fallback** only (logos, files outside the manifest, or deployer failure).
+
+**Why the site looked unchanged:** GitHub and this repo are updated, but **wrrapd.com / apply still have the old files** until MU Deploy (or a rare manual overwrite) runs and cache is cleared.
 
 **Where the files must end up on the server** (same paths your host uses for WordPress):
 

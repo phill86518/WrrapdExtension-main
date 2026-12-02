@@ -7,9 +7,10 @@ Use this file for **exact** commands. Order matters.
 1. **GCP VM:** Ship changes with **`git push`** to GitHub. Do **not** run **`git pull`** on the production VM unless you deliberately want to merge `origin` onto local work (see repo `.cursor/rules/gcp-vm-no-git-pull.mdc`).
 2. **Windows (Roger):** The Chrome extension is built from the **GitHub clone on Windows**, not from `wrrapd-GCP` on the VM path.
 3. **Restart `wrrapd-server` (PM2)** only when **`backend/wrrapd-api-repo/WrrapdServer`** (or its deps) changed.
-4. **Cloud Run (`wrrapd-tracking`)** only when **`tracking-platform/`** changed.
-5. **Extension:** Windows `npm run build` + Chrome Reload when **`extension/`** changed (no PM2).
-6. **Shopify app (`shopify-app/`):** Partner app + checkout/cart extensions. Pay-server piece is **`POST /api/shopify/orders`** (restart PM2 when that backend changes). Full guide: [docs/SHOPIFY-APP.md](docs/SHOPIFY-APP.md).
+4. **SiteGround MU (`wordpress/`):** after push, agent runs **MU Deploy** and **overwrites existing** `mu-plugins/` on wrrapd.com / apply — do **not** ask Roger to paste in File Manager (see `.cursor/rules/wrrapd-siteground-mu-deploy.mdc`).
+5. **Cloud Run (`wrrapd-tracking`)** only when **`tracking-platform/`** changed.
+6. **Extension:** Windows `npm run build` + Chrome Reload when **`extension/`** changed (no PM2).
+7. **Shopify app (`shopify-app/`):** Partner app + checkout/cart extensions. Pay-server piece is **`POST /api/shopify/orders`** (restart PM2 when that backend changes). Full guide: [docs/SHOPIFY-APP.md](docs/SHOPIFY-APP.md).
 
 ---
 
@@ -73,7 +74,25 @@ Alerting: **Wrrapd site down** excludes this check; **Wrrapd order backups stale
 
 ---
 
-## 4) On the VM — tracking app (Cloud Run) — **only if `tracking-platform/` changed**
+## 4) SiteGround MU plugins — **only if `wordpress/` (manifest) changed**
+
+Agent deploys after `git push`. Overwrites the **same** filenames under live `mu-plugins/` (apply + wrrapd.com). **Do not** tell Roger to hand-paste in File Manager.
+
+```bash
+# Token = WRRAPD_MU_DEPLOY_TOKEN from live plugin wrrapd-mu-deploy (WordPress MCP or SiteGround).
+curl -sS -X POST 'https://wrrapd.com/wp-json/wrrapd/v1/mu-deploy/run' \
+  -H 'Content-Type: application/json' \
+  -H "X-Wrrapd-Mu-Deploy-Token: $WRRAPD_MU_DEPLOY_TOKEN" \
+  --data '{"scope":"hire"}'   # or "consumer" / "auto"; optional "files":["…"]
+```
+
+Confirm every result `ok: true`. Details: `.cursor/rules/wrrapd-siteground-mu-deploy.mdc`.
+
+**Skip** if no MU-manifest WordPress files changed.
+
+---
+
+## 5) On the VM — tracking app (Cloud Run) — **only if `tracking-platform/` changed**
 
 From the **monorepo root** (directory that contains `tracking-platform/`):
 
