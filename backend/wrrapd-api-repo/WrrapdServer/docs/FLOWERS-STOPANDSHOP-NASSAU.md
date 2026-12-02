@@ -12,14 +12,16 @@ Activated giftee ZIPs in **Nassau County, NY**, and any ZIP whose closest active
 
 - **Only bouquets** in about the **$15–$20 retail** band (inclusive of $14.99–$20.00).
 - Usual Wrrapd markup: **+$2.00** (`scrape.MARKUP`) → charged ≈ $16.99–$22.00.
-- Public titles stay anonymous (`Bouquet #1` …). Ops still see the Stop & Shop product name on the offer.
+- **Real Stop & Shop product names** (e.g. “Stop & Shop Signature Stems Bouquet”), not anonymous Bouquet #N.
+- **Real Peapod CDN photos** from each product page.
 
 ## Source of products
 
-1. Live scrape of `https://stopandshop.com/product-search/bouquet` via ZenRows (JS render) when `ZENROWS_API_KEY` is set.
-2. If scrape is empty/blocked: curated fallback SKUs from that same search page (Signature Stems, rose color bouquets, Beautiful Blooms).
+1. Live ZenRows scrape of `https://stopandshop.com/product-search/bouquet` → names + sale prices.
+2. Live ZenRows scrape of each product page → `i5.peapod.com` image.
+3. If scrape fails: peapod-backed fallback SKUs (same names/prices/photos from the last good scrape).
 
-Photos may use the classic floral image set until Peapod CDN URLs load reliably; the disclaimer “Actual bouquets might differ slightly from the photos shown.” can appear.
+No classic Publix stand-in photos for Nassau.
 
 ## After deploy
 

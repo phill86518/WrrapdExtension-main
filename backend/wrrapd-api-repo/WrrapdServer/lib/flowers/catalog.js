@@ -63,11 +63,17 @@ function chargedPrice(retail) {
   return Math.round((Number(retail) + scrape.MARKUP) * 100) / 100;
 }
 
-/** Shopper-facing choice — never expose retailer product names. */
+/**
+ * Shopper-facing choice.
+ * Publix/Sam's stay anonymous ("Bouquet #N"). Stop & Shop shows the real
+ * product name from the store page (Nassau vendor of choice).
+ */
 function publicChoice(offer, index) {
+  const stopAndShop =
+    offer && offer.retailer === 'stopandshop' && String(offer.title || '').trim();
   return {
     offerId: offer.offerId,
-    title: `Bouquet #${index + 1}`,
+    title: stopAndShop || `Bouquet #${index + 1}`,
     imageUrl: offer.imageUrl,
     price: offer.chargedPrice,
     designKey: offer.designKey || null,
@@ -397,7 +403,7 @@ async function buildCatalogForZip(postalCode) {
       const stopandshop = require('./stopandshop');
       selected = stopandshop.fallbackCandidates(byRetailer.stopandshop);
       source = 'stopandshop_fallback';
-      disclaimer = CLASSIC_DISCLAIMER;
+      disclaimer = null;
       console.warn(
         '[flowers-catalog] Stop & Shop curated $15–$20 bouquets for',
         zip,
@@ -452,9 +458,13 @@ async function buildCatalogForZip(postalCode) {
         );
       }
     }
-  } else if (selected.every((c) => c.priceFallback)) {
+  } else if (stopAndShopOnly && selected.every((c) => c.priceFallback)) {
     source = 'stopandshop_fallback';
-    disclaimer = CLASSIC_DISCLAIMER;
+    // Peapod photos are real store CDN images — no classic disclaimer.
+    disclaimer = null;
+  } else if (stopAndShopOnly) {
+    source = selected.some((c) => c.priceFallback) ? 'stopandshop_mixed' : 'stopandshop_live';
+    disclaimer = null;
   }
 
   // Final guard: never ship duplicate photos/SKUs to the wrap modal.
@@ -533,6 +543,7 @@ module.exports = {
   getOffer,
   validateOfferAmount,
   chargedPrice,
+  publicChoice,
   dedupeDistinctBouquets,
   imageKey,
 };

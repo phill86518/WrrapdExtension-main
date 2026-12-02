@@ -41,17 +41,70 @@ test('nearestStoresForZip pins Stop & Shop for a Nassau ZIP', async () => {
   assert.equal(nearby.length, 1);
 });
 
-test('parseSearchHtml keeps only $15–$20 bouquets', () => {
+test('parseSearchTiles keeps only $15–$20 bouquets with shop names', () => {
   const html = `
-    <div data-product-id="408152" class="tile"><a href="/product/stop-shop-signature-stems-bouquet-1-ea/408152">x</a>$16.99</div>
-    <div data-product-id="397352" class="tile"><a href="/product/sunflower-bunch-1-bunch/397352">x</a>$4.99</div>
-    <div data-product-id="413841" class="tile"><a href="/product/stop-shop-botanical-beauty-bouquet-1-ea/413841">x</a>$25.99</div>
-    <div data-product-id="276115" class="tile"><a href="/product/stop-shop-red-roses-bouquet-12-stems/276115">x</a>$17.99</div>
+    <script id="wrrapd-sas-tiles" type="application/json">${JSON.stringify([
+      {
+        id: '408152',
+        href: '/product/stop-shop-signature-stems-bouquet-1-ea/408152',
+        alt: 'Stop & Shop Signature Stems Bouquet 1 EA',
+        text: 'Stop & Shop Signature Stems Bouquet\\nSale Price\\n$16.99',
+        salePrice: 16.99,
+      },
+      {
+        id: '397352',
+        href: '/product/sunflower-bunch-1-bunch/397352',
+        alt: 'Sunflower Bunch',
+        text: 'Sunflower Bunch\\n$4.99',
+        salePrice: 4.99,
+      },
+      {
+        id: '413841',
+        href: '/product/stop-shop-botanical-beauty-bouquet-1-ea/413841',
+        alt: 'Stop & Shop Botanical Beauty Bouquet 1 EA',
+        text: 'Stop & Shop Botanical Beauty Bouquet\\n$25.99',
+        salePrice: 25.99,
+      },
+      {
+        id: '276115',
+        href: '/product/stop-shop-red-roses-bouquet-12-stems/276115',
+        alt: 'Stop & Shop Red Roses Bouquet 12 STEMS',
+        text: 'Stop & Shop Red Roses Bouquet\\n$17.99',
+        salePrice: 17.99,
+      },
+    ])}</script>
   `;
-  const rows = stopandshop.parseSearchHtml(html, stopandshop.ELMONT_STORE);
+  const rows = stopandshop.parseSearchTiles(html);
   assert.equal(rows.length, 2);
   assert.deepEqual(
     rows.map((r) => r.sku).sort(),
     ['276115', '408152'],
   );
+  assert.ok(rows.every((r) => /bouquet/i.test(r.title)));
+  assert.ok(rows.some((r) => /Signature Stems/i.test(r.title)));
+});
+
+test('public Stop & Shop choices keep the shop product name', () => {
+  const titled = catalog.publicChoice(
+    {
+      offerId: 'abc',
+      retailer: 'stopandshop',
+      title: 'Stop & Shop Signature Stems Bouquet',
+      imageUrl: 'https://i5.peapod.com/c/XP/XPX5G.png',
+      chargedPrice: 18.99,
+    },
+    0,
+  );
+  assert.equal(titled.title, 'Stop & Shop Signature Stems Bouquet');
+  const anon = catalog.publicChoice(
+    {
+      offerId: 'def',
+      retailer: 'publix',
+      title: 'GreenWise Bouquet',
+      imageUrl: 'https://example.com/x.jpg',
+      chargedPrice: 16.99,
+    },
+    0,
+  );
+  assert.equal(anon.title, 'Bouquet #1');
 });

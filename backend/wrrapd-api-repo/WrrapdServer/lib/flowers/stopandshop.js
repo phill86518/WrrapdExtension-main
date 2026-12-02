@@ -1,10 +1,12 @@
 /**
- * Stop & Shop floral vendor for Nassau County (NY) and ZIPs served by the
- * Elmont hub. Preferred store: 460 Franklin Avenue, Elmont NY 11003.
+ * Stop & Shop floral vendor for Nassau County (NY) / Elmont hub.
+ * Store of choice: 460 Franklin Avenue, Elmont NY 11003.
  *
- * Shoppers only see bouquets in the ~$15–$20 retail band; catalog.js adds the
- * usual $2.00 Wrrapd markup. Live scrape uses ZenRows when configured; otherwise
- * the curated search-page fallback (same SKUs/prices from stopandshop.com).
+ * Live scrape (ZenRows JS render):
+ *  1) Bouquet search → real names + sale prices for ~$15–$20 bouquets only
+ *  2) Each product page → Peapod CDN photo
+ * Shopper UI shows the Stop & Shop product name (not anonymous Bouquet #N).
+ * catalog.js still adds the usual $2.00 Wrrapd markup.
  */
 const zipCounty = require('../zip-county');
 const deliveryHubs = require('../delivery-hubs');
@@ -13,6 +15,7 @@ const CAP_MIN = 14.99;
 const CAP_MAX = 20.0;
 const SEARCH_URL =
   'https://stopandshop.com/product-search/bouquet?searchRef=&semanticSearch=false';
+const MAX_LIVE = 8;
 
 /** Pinned vendor-of-choice for Nassau / Elmont hub. */
 const ELMONT_STORE = Object.freeze({
@@ -23,29 +26,24 @@ const ELMONT_STORE = Object.freeze({
   city: 'Elmont',
   state: 'NY',
   postalCode: '11003',
-  // Storefront at Franklin Ave / Dutch Broadway corridor (Elmont).
   lat: 40.7001,
   lng: -73.7076,
 });
 
-/**
- * Bouquets from the public bouquet search in the $15–$20 retail band
- * (captured Dec 2026). Images use the classic Wrrapd floral set until a live
- * CDN URL is available — shopper titles stay "Bouquet #N".
- */
+/** Last-known live peapod photos (updated when scrape succeeds). */
 const SEARCH_FALLBACK = Object.freeze([
   {
     sku: '408152',
     title: 'Stop & Shop Signature Stems Bouquet',
     retailPrice: 16.99,
-    designKey: 'flowers-1',
+    imageUrl: 'https://i5.peapod.com/c/XP/XPX5G.png',
     productUrl: 'https://stopandshop.com/product/stop-shop-signature-stems-bouquet-1-ea/408152',
   },
   {
     sku: '276115',
     title: 'Stop & Shop Red Roses Bouquet',
     retailPrice: 17.99,
-    designKey: 'flowers-2',
+    imageUrl: 'https://i5.peapod.com/c/ST/STM1H.png',
     productUrl: 'https://stopandshop.com/product/stop-shop-red-roses-bouquet-12-stems/276115',
     isRose: true,
   },
@@ -53,7 +51,7 @@ const SEARCH_FALLBACK = Object.freeze([
     sku: '306007',
     title: 'Stop & Shop Pink Rose Bouquet',
     retailPrice: 17.99,
-    designKey: 'flowers-3',
+    imageUrl: 'https://i5.peapod.com/c/PN/PNM4V.png',
     productUrl: 'https://stopandshop.com/product/stop-shop-pink-rose-bouquet-12-stems/306007',
     isRose: true,
   },
@@ -61,7 +59,7 @@ const SEARCH_FALLBACK = Object.freeze([
     sku: '281310',
     title: 'Stop & Shop White Rose Bouquet',
     retailPrice: 17.99,
-    designKey: 'flowers-4',
+    imageUrl: 'https://i5.peapod.com/c/0H/0HMU3.png',
     productUrl: 'https://stopandshop.com/product/stop-shop-white-rose-bouquet-12-stems/281310',
     isRose: true,
   },
@@ -69,7 +67,7 @@ const SEARCH_FALLBACK = Object.freeze([
     sku: '281311',
     title: 'Stop & Shop Yellow Rose Bouquet',
     retailPrice: 17.99,
-    designKey: 'flowers-1',
+    imageUrl: 'https://i5.peapod.com/c/K5/K5T1U.png',
     productUrl: 'https://stopandshop.com/product/stop-shop-yellow-rose-bouquet-12-stems/281311',
     isRose: true,
   },
@@ -77,17 +75,10 @@ const SEARCH_FALLBACK = Object.freeze([
     sku: '408151',
     title: 'Stop & Shop Beautiful Blooms Bouquet',
     retailPrice: 14.99,
-    designKey: 'flowers-2',
+    imageUrl: 'https://i5.peapod.com/c/OW/OW5NU.png',
     productUrl: 'https://stopandshop.com/product/stop-shop-beautiful-blooms-bouquet-1-ea/408151',
   },
 ]);
-
-const CLASSIC_IMAGES = Object.freeze({
-  'flowers-1': 'https://images.publixcdn.com/pct/images/products/265000/268447-600x600-A.jpg',
-  'flowers-2': 'https://images.publixcdn.com/pct/images/products/80000/082008-600x600-A.jpg',
-  'flowers-3': 'https://images.publixcdn.com/pct/images/products/80000/082322-600x600-A.jpg',
-  'flowers-4': 'https://images.publixcdn.com/pct/images/products/235000/238686-600x600-A.jpg',
-});
 
 function inRetailBand(price) {
   const n = Number(price);
@@ -97,14 +88,27 @@ function inRetailBand(price) {
 function isBouquetTitle(title) {
   const t = String(title || '').toLowerCase();
   if (!t) return false;
-  if (/\b(candle|card|balloon|chocolate|plush|mug|shirt|garland|amaryllis in clay|anthurium)\b/.test(t)) {
+  if (
+    /\b(candle|card|balloon|chocolate|plush|mug|shirt|garland|amaryllis|anthurium|ceramic pot|pine)\b/.test(
+      t,
+    )
+  ) {
     return false;
   }
-  return /\bbouquet\b|\broses?\b/.test(t);
+  return /\bbouquet\b/.test(t);
 }
 
 function isRoseTitle(title) {
   return /\brose|\broses\b/i.test(String(title || ''));
+}
+
+function cleanShopName(title) {
+  return String(title || '')
+    .replace(/\s*[|–-]\s*Stop\s*&\s*Shop.*$/i, '')
+    .replace(/\s+-\s+\d+\s*(ea|stems|bunch).*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
 }
 
 /** Nassau County, or any ZIP whose closest active hub is the Elmont hub. */
@@ -125,22 +129,18 @@ function servesZip(postalCode) {
 
 function withStoreFields(row, store) {
   const s = store || ELMONT_STORE;
-  const designKey = row.designKey || null;
-  const imageUrl =
-    row.imageUrl ||
-    (designKey && CLASSIC_IMAGES[designKey]) ||
-    CLASSIC_IMAGES['flowers-1'];
   return {
     retailer: 'stopandshop',
     sku: String(row.sku || '').slice(0, 64),
-    title: String(row.title || 'Bouquet').slice(0, 120),
-    imageUrl,
+    title: cleanShopName(row.title || 'Bouquet'),
+    imageUrl: String(row.imageUrl || ''),
     retailPrice: Math.round(Number(row.retailPrice) * 100) / 100,
     productUrl: row.productUrl || SEARCH_URL,
     isRose: row.isRose != null ? !!row.isRose : isRoseTitle(row.title),
-    designKey,
+    designKey: row.designKey || null,
     priceFallback: !!row.priceFallback,
-    classicBackup: !!row.classicBackup,
+    classicBackup: false,
+    live: !row.priceFallback,
     storeId: s.storeId,
     storeName: s.storeName,
     storeAddress: s.address,
@@ -157,79 +157,223 @@ function fallbackCandidates(store) {
   );
 }
 
-function parseSearchHtml(html, store) {
+function zenrowsUrl(target, extra = {}) {
+  const key = process.env.ZENROWS_API_KEY;
+  if (!key) return null;
+  const api = new URL('https://api.zenrows.com/v1/');
+  api.searchParams.set('apikey', key);
+  api.searchParams.set('url', target);
+  api.searchParams.set('js_render', 'true');
+  api.searchParams.set('premium_proxy', 'true');
+  api.searchParams.set('proxy_country', 'us');
+  for (const [k, v] of Object.entries(extra)) api.searchParams.set(k, String(v));
+  return api.toString();
+}
+
+async function zenrowsFetch(target, extra = {}, timeoutMs = 90000) {
+  const url = zenrowsUrl(target, extra);
+  if (!url) return null;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, { signal: ctrl.signal });
+    if (!resp.ok) return null;
+    return await resp.text();
+  } catch (e) {
+    console.warn('[flowers-stopandshop] zenrows failed', e.message, String(target).slice(0, 80));
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Parse evaluate dump or raw HTML tiles into bouquet candidates. */
+function parseSearchTiles(html) {
   const text = String(html || '');
-  const parts = text.split(/data-product-id="(\d+)"/);
+  const dumpMatch = text.match(/<script id="wrrapd-sas-tiles"[^>]*>([\s\S]*?)<\/script>/i);
+  let tiles = [];
+  if (dumpMatch) {
+    try {
+      tiles = JSON.parse(dumpMatch[1]);
+    } catch {
+      tiles = [];
+    }
+  }
+  if (!Array.isArray(tiles) || !tiles.length) {
+    // Fallback: split on data-product-id (older HTML parse)
+    const parts = text.split(/data-product-id="(\d+)"/);
+    for (let i = 1; i < parts.length; i += 2) {
+      const sku = parts[i];
+      const chunk = parts[i + 1] || '';
+      const hrefMatch = chunk.match(/href="(\/product\/[^"]+)"/i);
+      const altMatch = chunk.match(/alt="([^"]+)"/i);
+      const saleMatch = chunk.match(/Sale Price[\s\S]{0,40}?\$(\d+\.\d{2})/i);
+      const prices = [...chunk.matchAll(/\$(\d+\.\d{2})/g)].map((m) => parseFloat(m[1]));
+      tiles.push({
+        id: sku,
+        href: hrefMatch ? hrefMatch[1] : null,
+        alt: altMatch ? altMatch[1] : '',
+        text: chunk.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 240),
+        salePrice: saleMatch ? parseFloat(saleMatch[1]) : prices[0] || null,
+      });
+    }
+  }
+
   const out = [];
   const seen = new Set();
-  for (let i = 1; i < parts.length; i += 2) {
-    const sku = parts[i];
-    const chunk = parts[i + 1] || '';
-    const hrefMatch = chunk.match(/href="(\/product\/[^"]+)"/i);
-    if (!hrefMatch) continue;
-    const href = hrefMatch[1];
-    const slug = href.split('/')[2] || '';
-    let title = slug
-      .replace(/-/g, ' ')
-      .replace(/\bstop shop\b/gi, 'Stop & Shop')
-      .replace(/\s+\d+\s*(ea|stems|bunch|inch).*$/i, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-    title = title.replace(/\b\w/g, (c) => c.toUpperCase());
+  for (const t of tiles) {
+    const sku = String(t.id || t.sku || '').trim();
+    if (!sku || seen.has(sku)) continue;
+    const href = t.href || '';
+    const alt = String(t.alt || '').trim();
+    const body = String(t.text || '');
+    let title =
+      cleanShopName(alt.replace(/\s+\d+\s*(EA|STEMS|BUNCH).*$/i, '')) ||
+      cleanShopName(body.split('\n')[0] || '');
+    if (!title && href) {
+      title = cleanShopName(
+        String(href.split('/')[2] || '')
+          .replace(/-/g, ' ')
+          .replace(/\bstop shop\b/gi, 'Stop & Shop'),
+      );
+    }
     if (!isBouquetTitle(title)) continue;
-    const prices = [...chunk.matchAll(/\$(\d+\.\d{2})/g)]
-      .map((m) => parseFloat(m[1]))
-      .filter((n) => Number.isFinite(n) && n >= 3);
-    const retailPrice = prices[0];
+
+    let retailPrice = null;
+    if (t.salePrice != null && Number.isFinite(Number(t.salePrice))) {
+      retailPrice = Number(t.salePrice);
+    } else {
+      const saleMatch = body.match(/Sale Price\s*\$?\s*(\d+\.\d{2})/i);
+      if (saleMatch) retailPrice = parseFloat(saleMatch[1]);
+      else {
+        const prices = [...body.matchAll(/\$(\d+\.\d{2})/g)].map((m) => parseFloat(m[1]));
+        retailPrice = prices.find((n) => n >= 3) || null;
+      }
+    }
     if (!inRetailBand(retailPrice)) continue;
-    if (seen.has(sku)) continue;
+
     seen.add(sku);
-    const imgMatch = chunk.match(
-      /(?:src|data-src)="(https:\/\/i5\.peapod\.com[^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/i,
-    );
-    out.push(
-      withStoreFields(
-        {
-          sku,
-          title,
-          retailPrice,
-          imageUrl: imgMatch ? imgMatch[1] : null,
-          productUrl: `https://stopandshop.com${href}`,
-          isRose: isRoseTitle(title),
-          designKey: `flowers-${(out.length % 4) + 1}`,
-        },
-        store,
-      ),
-    );
+    out.push({
+      sku,
+      title,
+      retailPrice,
+      productUrl: href
+        ? href.startsWith('http')
+          ? href
+          : `https://stopandshop.com${href}`
+        : SEARCH_URL,
+      isRose: isRoseTitle(title),
+      imageUrl: t.imgSrc && String(t.imgSrc).startsWith('http') ? t.imgSrc : '',
+    });
   }
   return out;
 }
 
-async function scrapeViaZenRows(store) {
-  if (!process.env.ZENROWS_API_KEY) return [];
-  // Bouquet search is an Angular SPA — need JS render + a longer wait than product h1.
-  const key = process.env.ZENROWS_API_KEY;
-  const api = new URL('https://api.zenrows.com/v1/');
-  api.searchParams.set('apikey', key);
-  api.searchParams.set('url', SEARCH_URL);
-  api.searchParams.set('js_render', 'true');
-  api.searchParams.set('premium_proxy', 'true');
-  api.searchParams.set('proxy_country', 'us');
-  api.searchParams.set('wait', '8000');
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 90000);
-  try {
-    const resp = await fetch(api.toString(), { signal: ctrl.signal });
-    if (!resp.ok) return [];
-    const html = await resp.text();
-    if (html.length < 1000) return [];
-    return parseSearchHtml(html, store);
-  } catch (e) {
-    console.warn('[flowers-stopandshop] zenrows scrape failed', e.message);
-    return [];
-  } finally {
-    clearTimeout(timer);
+async function scrapeSearchPage() {
+  const instructions = JSON.stringify([
+    { wait: 5000 },
+    {
+      evaluate: `
+        (() => {
+          const tiles = [...document.querySelectorAll('[data-product-id]')].map((el) => {
+            const id = el.getAttribute('data-product-id');
+            const a = el.querySelector('a[href*="/product/"]');
+            const img = el.querySelector('img');
+            const text = (el.innerText || '').trim();
+            const sale = (text.match(/Sale Price\\s*\\$?\\s*(\\d+\\.\\d{2})/i) || [])[1];
+            const prices = [...text.matchAll(/\\$(\\d+\\.\\d{2})/g)].map((m) => m[1]);
+            return {
+              id,
+              href: a ? a.getAttribute('href') : null,
+              alt: img ? (img.getAttribute('alt') || '') : '',
+              imgSrc: img ? (img.currentSrc || img.src || '') : '',
+              text: text.slice(0, 280),
+              salePrice: sale ? parseFloat(sale) : (prices[0] ? parseFloat(prices[0]) : null),
+            };
+          });
+          let s = document.getElementById('wrrapd-sas-tiles');
+          if (!s) {
+            s = document.createElement('script');
+            s.id = 'wrrapd-sas-tiles';
+            s.type = 'application/json';
+            document.documentElement.appendChild(s);
+          }
+          s.textContent = JSON.stringify(tiles);
+        })()
+      `,
+    },
+    { wait: 1000 },
+  ]);
+  const html = await zenrowsFetch(SEARCH_URL, {
+    js_instructions: instructions,
+    wait: 5000,
+  });
+  if (!html) return [];
+  return parseSearchTiles(html);
+}
+
+async function scrapeProductImage(productUrl) {
+  if (!productUrl) return '';
+  const instructions = JSON.stringify([
+    { wait: 4000 },
+    {
+      evaluate: `
+        (() => {
+          const imgs = [...document.querySelectorAll('img')]
+            .map((i) => i.currentSrc || i.src || '')
+            .filter((u) => /i5\\.peapod\\.com/i.test(u));
+          const dump = { peapod: imgs[0] || '', title: document.title || '' };
+          let s = document.getElementById('wrrapd-sas-prod');
+          if (!s) {
+            s = document.createElement('script');
+            s.id = 'wrrapd-sas-prod';
+            s.type = 'application/json';
+            document.documentElement.appendChild(s);
+          }
+          s.textContent = JSON.stringify(dump);
+        })()
+      `,
+    },
+    { wait: 500 },
+  ]);
+  const html = await zenrowsFetch(productUrl, {
+    js_instructions: instructions,
+    wait: 3000,
+  }, 60000);
+  if (!html) return '';
+  const dump = (html.match(/<script id="wrrapd-sas-prod"[^>]*>([\s\S]*?)<\/script>/i) || [])[1];
+  if (dump) {
+    try {
+      const j = JSON.parse(dump);
+      if (j.peapod) return String(j.peapod);
+    } catch {
+      /* fall through */
+    }
   }
+  const m = html.match(/https:\/\/i5\.peapod\.com\/c\/[A-Z0-9]+\/[A-Z0-9]+\.(?:png|jpg|jpeg|webp)/i);
+  return m ? m[0] : '';
+}
+
+async function enrichImages(candidates) {
+  const list = Array.isArray(candidates) ? candidates.slice(0, MAX_LIVE) : [];
+  const out = [];
+  // Sequential to avoid ZenRows rate spikes; still real-time for the modal prefetch.
+  for (const c of list) {
+    let imageUrl = c.imageUrl && c.imageUrl.startsWith('http') && !c.imageUrl.startsWith('data:')
+      ? c.imageUrl
+      : '';
+    if (!imageUrl) {
+      imageUrl = await scrapeProductImage(c.productUrl);
+    }
+    // Known peapod map from last successful scrapes
+    if (!imageUrl) {
+      const known = SEARCH_FALLBACK.find((r) => r.sku === c.sku);
+      if (known?.imageUrl) imageUrl = known.imageUrl;
+    }
+    if (!imageUrl) continue; // never ship classic Publix stand-ins for Stop & Shop
+    out.push({ ...c, imageUrl });
+  }
+  return out;
 }
 
 /**
@@ -237,25 +381,47 @@ async function scrapeViaZenRows(store) {
  */
 async function fetchBouquets(store) {
   const s = store || ELMONT_STORE;
-  let items = [];
   let scrapeFailed = false;
+  let raw = [];
   try {
-    items = await scrapeViaZenRows(s);
+    raw = await scrapeSearchPage();
   } catch (e) {
     scrapeFailed = true;
-    console.warn('[flowers-stopandshop] scrape exception', e.message);
+    console.warn('[flowers-stopandshop] search scrape exception', e.message);
   }
-  items = (items || []).filter((c) => inRetailBand(c.retailPrice) && isBouquetTitle(c.title));
+  raw = (raw || []).filter((c) => inRetailBand(c.retailPrice) && isBouquetTitle(c.title));
+
+  let items = [];
+  if (raw.length) {
+    try {
+      const withImgs = await enrichImages(raw);
+      items = withImgs.map((r) => withStoreFields(r, s));
+      console.log(
+        '[flowers-stopandshop] live',
+        items.length,
+        'bouquets for',
+        s.storeId,
+        items.map((i) => `${i.sku}:$${i.retailPrice}`).join(', '),
+      );
+    } catch (e) {
+      scrapeFailed = true;
+      console.warn('[flowers-stopandshop] image enrich failed', e.message);
+    }
+  } else {
+    scrapeFailed = true;
+  }
+
   if (!items.length) {
     scrapeFailed = true;
-    items = fallbackCandidates(s);
+    items = fallbackCandidates(s).filter((c) => c.imageUrl && c.imageUrl.startsWith('http'));
     console.warn(
-      '[flowers-stopandshop] using curated $15–$20 bouquet fallback',
+      '[flowers-stopandshop] using peapod-backed fallback catalog',
       items.length,
       'for',
       s.storeId,
     );
   }
+
   return { items, scrapeFailed };
 }
 
@@ -279,8 +445,9 @@ module.exports = {
   servesZip,
   storeForZip,
   fetchBouquets,
-  parseSearchHtml,
+  parseSearchTiles,
   fallbackCandidates,
   inRetailBand,
   isBouquetTitle,
+  cleanShopName,
 };
