@@ -40,7 +40,7 @@ The summary and Pay Wrrapd now need all three:
 
 ### B. Held over from Oct 19 (built, never uploaded)
 
-- Giftee ZIP label: "Giftee / gift-recipient's zip code (currently limited to Jacksonville, FL):".
+- Giftee ZIP label: "Giftee / gift-recipient's zip code:" (Jacksonville parenthetical removed Dec 2026 as delivery expands).
 - Multi-item discount tiers: 2–4 wrapped items and 5+ (matches the pay server).
 - Toast after saving gift choices on the other retailers when the shopper has earned a multi-item discount.
 
@@ -51,6 +51,14 @@ Daily `background.js` heartbeat → `POST /extension-heartbeat` is unchanged. Wh
 `extension_heartbeat` and (on first seen) `extension_first_open`. The API secret stays on the
 server — never in the Chrome Web Store zip. Template: `extension/.env.example`. After editing
 server `.env`: `pm2 restart wrrapd-server`.
+
+### D. Giftee ZIP label (Dec 2, 2026)
+
+Dropped "(currently limited to Jacksonville, FL)" from the wrap-modal ZIP label (and matching `/buy` + landings copy) as delivery expands beyond Duval. Source: `src/shared/giftee-zip-estimate.js`. Unpacked/Windows builds pick it up on pull + `npm run build`; CWS needs the next store package.
+
+### E. Stop & Shop flowers for Nassau (server, Dec 2, 2026)
+
+Nassau / Elmont-hub ZIPs use Stop & Shop at 460 Franklin Avenue, Elmont NY for flowers only — bouquets about $15–$20 retail + $2 markup. See `WrrapdServer/docs/FLOWERS-STOPANDSHOP-NASSAU.md`.
 
 ---
 

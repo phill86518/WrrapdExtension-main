@@ -560,6 +560,10 @@ async function fetchBouquetsForStore(store) {
   ) {
     return { items: [], scrapeFailed: false };
   }
+  if (store.retailer === 'stopandshop') {
+    const stopandshop = require('./stopandshop');
+    return stopandshop.fetchBouquets(store);
+  }
   let items = [];
   let scrapeFailed = false;
   try {

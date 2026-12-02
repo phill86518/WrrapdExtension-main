@@ -1,6 +1,6 @@
 {
   "defaultHubId": "jax-1",
-  "updatedAt": "2026-10-07T03:24:11.153Z",
+  "updatedAt": "2026-12-01T21:23:26.010Z",
   "hubs": [
     {
       "id": "jax-1",
@@ -19,6 +19,24 @@
       "active": true,
       "notes": "Premium PO Box 26067 with street addressing.",
       "updatedAt": "2026-10-07T03:24:11.154Z"
+    },
+    {
+      "id": "hub-11003-ny-nassau-elmont",
+      "name": "NY-Nassau-Elmont",
+      "kind": "premium-po-box",
+      "organization": "WRRAPD INC",
+      "displayName": "Wrrapd",
+      "recipientFirstName": "WRRAPD",
+      "recipientLastName": "INC",
+      "addressLine1": "778 ELMONT RD #TBD",
+      "addressLine2": "",
+      "city": "ELMONT",
+      "state": "NY",
+      "postalCode": "11003",
+      "phone": "",
+      "active": true,
+      "notes": "Awaiting PO Box number - on Waitlist",
+      "updatedAt": "2026-12-01T21:23:26.009Z"
     }
   ]
 }

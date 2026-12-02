@@ -114,6 +114,12 @@ function dedupeDistinctBouquets(list) {
 }
 
 function deterministicSelect(byRetailerCandidates) {
+  // Nassau / Elmont: Stop & Shop only (already filtered to ~$15–$20 retail).
+  const stopandshop = dedupeDistinctBouquets(byRetailerCandidates.stopandshop || []);
+  if (stopandshop.length) {
+    return stopandshop.slice(0, MAX_CHOICES);
+  }
+
   // Target disabled as a floral supplier (Publix + Sam's only for now).
   const publix = dedupeDistinctBouquets(
     (byRetailerCandidates.publix || []).filter((c) => c.retailPrice < scrape.CAP_PUBLIX),
@@ -191,6 +197,8 @@ function padWithClassicPublix(selected, byRetailer, unit) {
 
 async function grokRank(postalCode, byRetailerCandidates, storesNearby) {
   if (!grok.isConfigured()) return null;
+  // Stop & Shop lists are already capped to the $15–$20 bouquet band — no Grok needed.
+  if ((byRetailerCandidates.stopandshop || []).length) return null;
   const compact = {};
   for (const r of ['publix', 'sams']) {
     compact[r] = (byRetailerCandidates[r] || []).slice(0, 12).map((c) => ({
@@ -348,12 +356,15 @@ async function buildCatalogForZip(postalCode) {
     });
   }
 
-  const byRetailerCandidates = { publix: [], sams: [] };
+  const byRetailerCandidates = { publix: [], sams: [], stopandshop: [] };
   let anyLive = false;
   let anyScrapeFailed = false;
+  const floralRetailers = byRetailer.stopandshop
+    ? ['stopandshop']
+    : ['publix', 'sams'];
   await Promise.all(
     active
-      .filter(([retailer]) => retailer === 'publix' || retailer === 'sams')
+      .filter(([retailer]) => floralRetailers.includes(retailer))
       .map(async ([retailer, store]) => {
         const result = await scrape.fetchBouquetsForStore(store);
         if (result.scrapeFailed) anyScrapeFailed = true;
@@ -368,6 +379,7 @@ async function buildCatalogForZip(postalCode) {
   let source = 'live';
   let disclaimer = null;
   const unit = flowerUnitPriceForZip(zip);
+  const stopAndShopOnly = !!byRetailer.stopandshop;
 
   if (anyLive) {
     selected = await grokRank(zip, byRetailerCandidates, byRetailer);
@@ -378,28 +390,43 @@ async function buildCatalogForZip(postalCode) {
   }
 
   // Zero live picks → full classic backup (Publix-attributed when Publix is nearby).
+  // Nassau Stop & Shop: never fall back to Jacksonville Publix classics — use the
+  // curated $15–$20 Stop & Shop bouquet list instead.
   if (!selected || !selected.length) {
-    const preferStore =
-      byRetailer.publix ||
-      byRetailer.sams ||
-      byRetailer.lidl ||
-      byRetailer.wholefoods ||
-      byRetailer.traderjoes ||
-      byRetailer.foodemporium ||
-      active.find(([, s]) => s)?.[1] ||
-      active[0][1];
-    selected = scrape.classicFourBouquets(preferStore, unit);
-    source = 'classic_backup';
-    disclaimer = CLASSIC_DISCLAIMER;
-    console.warn(
-      '[flowers-catalog] using classic 4-bouquet backup for',
-      zip,
-      'scrapeFailed=',
-      anyScrapeFailed,
-      'publixNearby=',
-      !!byRetailer.publix,
-    );
-  } else {
+    if (stopAndShopOnly) {
+      const stopandshop = require('./stopandshop');
+      selected = stopandshop.fallbackCandidates(byRetailer.stopandshop);
+      source = 'stopandshop_fallback';
+      disclaimer = CLASSIC_DISCLAIMER;
+      console.warn(
+        '[flowers-catalog] Stop & Shop curated $15–$20 bouquets for',
+        zip,
+        'count=',
+        selected.length,
+      );
+    } else {
+      const preferStore =
+        byRetailer.publix ||
+        byRetailer.sams ||
+        byRetailer.lidl ||
+        byRetailer.wholefoods ||
+        byRetailer.traderjoes ||
+        byRetailer.foodemporium ||
+        active.find(([, s]) => s)?.[1] ||
+        active[0][1];
+      selected = scrape.classicFourBouquets(preferStore, unit);
+      source = 'classic_backup';
+      disclaimer = CLASSIC_DISCLAIMER;
+      console.warn(
+        '[flowers-catalog] using classic 4-bouquet backup for',
+        zip,
+        'scrapeFailed=',
+        anyScrapeFailed,
+        'publixNearby=',
+        !!byRetailer.publix,
+      );
+    }
+  } else if (!stopAndShopOnly) {
     // Short live lists (e.g. Sam's-only roses when Publix 403s): pad with classic Publix designs.
     const beforePad = selected.length;
     selected = padWithClassicPublix(selected, byRetailer, unit);
@@ -425,14 +452,28 @@ async function buildCatalogForZip(postalCode) {
         );
       }
     }
+  } else if (selected.every((c) => c.priceFallback)) {
+    source = 'stopandshop_fallback';
+    disclaimer = CLASSIC_DISCLAIMER;
   }
 
   // Final guard: never ship duplicate photos/SKUs to the wrap modal.
   selected = dedupeDistinctBouquets(selected);
-  if (selected.length < MIN_CHOICES) {
+  if (selected.length < MIN_CHOICES && !stopAndShopOnly) {
     selected = padWithClassicPublix(selected, byRetailer, unit);
     if (!disclaimer) disclaimer = CLASSIC_DISCLAIMER;
     if (source === 'live') source = 'live_padded';
+  } else if (selected.length < MIN_CHOICES && stopAndShopOnly) {
+    const stopandshop = require('./stopandshop');
+    const pad = stopandshop.fallbackCandidates(byRetailer.stopandshop);
+    const usedSku = new Set(selected.map((c) => String(c.sku || '')));
+    for (const c of pad) {
+      if (selected.length >= MIN_CHOICES) break;
+      if (usedSku.has(String(c.sku || ''))) continue;
+      selected.push(c);
+      usedSku.add(String(c.sku || ''));
+    }
+    if (!disclaimer) disclaimer = CLASSIC_DISCLAIMER;
   }
 
   const offers = toOffers(selected);

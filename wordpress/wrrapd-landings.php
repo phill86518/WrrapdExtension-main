@@ -610,7 +610,7 @@ function wrrapd_landing_6_parts() {
 	echo wrrapd_landing_head( 'Try without the Extension (simpler)', 'Copy, paste, beautifully wrapped.', 'Miles away from the people you miss? Copy a gift\'s link from one of our partner stores and paste it here. We purchase it, wrap it by hand and deliver it to their door, finished with a bow.' );
 	echo '<div class="wl-paste-grid"><div class="wl-paste-left">';
 	echo '<form class="wl-paste-form" data-wl-paste action="' . esc_url( $buy ) . '" method="get" novalidate>';
-	echo '<label class="wl-paste-zip" for="wl-paste-zip"><span>Giftee / gift-recipient\'s zip code (currently limited to Jacksonville, FL)</span>';
+	echo '<label class="wl-paste-zip" for="wl-paste-zip"><span>Giftee / gift-recipient\'s zip code</span>';
 	echo '<input id="wl-paste-zip" name="zip" type="text" inputmode="numeric" maxlength="10" autocomplete="postal-code" placeholder="ZIP"></label>';
 	echo '<label class="wl-note-label" for="wl-paste-link">Copy-paste your product page (URL) here</label>';
 	echo '<div class="wl-paste-row"><input id="wl-paste-link" name="link" type="url" inputmode="url" autocomplete="off" placeholder="https://">';

@@ -295,6 +295,7 @@ function emptyByRetailer() {
   return {
     publix: null,
     sams: null,
+    stopandshop: null,
     lidl: null,
     wholefoods: null,
     traderjoes: null,
@@ -303,8 +304,22 @@ function emptyByRetailer() {
 }
 
 async function nearestStoresForZip(postalCode, maxMiles = MAX_MILES) {
+  const stopandshop = require('./stopandshop');
   const index = await ensureIndex();
   const origin = await lookupZipCoords(postalCode);
+
+  // Nassau / Elmont hub: Stop & Shop (Franklin Ave) is the floral vendor of choice.
+  if (stopandshop.servesZip(postalCode)) {
+    const pinned = stopandshop.storeForZip(postalCode, origin, haversineMiles);
+    const byRetailer = emptyByRetailer();
+    if (pinned) byRetailer.stopandshop = pinned;
+    return {
+      origin,
+      nearby: pinned ? [pinned] : [],
+      byRetailer,
+    };
+  }
+
   if (!origin) {
     return { origin, nearby: [], byRetailer: emptyByRetailer() };
   }
