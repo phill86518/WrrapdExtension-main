@@ -133,7 +133,13 @@ function cleanShopName(title) {
     .slice(0, 120);
 }
 
-/** Nassau County, or any ZIP whose closest active hub is the Elmont hub. */
+/** Both Elmont (11003) hubs: 321 Virginia Ave and the 778 Elmont Rd PO box. */
+const ELMONT_HUB_IDS = new Set([
+  'hub-11003-ny-nassau-elmont-virginia-ave',
+  'hub-11003-ny-nassau-elmont',
+]);
+
+/** Nassau County, or any ZIP whose closest active hub is an Elmont hub. */
 function servesZip(postalCode) {
   const zip = zipCounty.normZip(postalCode);
   if (zip.length !== 5) return false;
@@ -143,7 +149,7 @@ function servesZip(postalCode) {
   }
   try {
     const { hub } = deliveryHubs.nearestHub(zip);
-    return !!(hub && hub.id === 'hub-11003-ny-nassau-elmont');
+    return !!(hub && ELMONT_HUB_IDS.has(hub.id));
   } catch {
     return false;
   }

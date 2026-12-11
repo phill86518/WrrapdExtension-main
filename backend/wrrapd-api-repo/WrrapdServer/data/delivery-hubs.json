@@ -1,6 +1,6 @@
 {
   "defaultHubId": "jax-1",
-  "updatedAt": "2026-12-01T21:23:26.010Z",
+  "updatedAt": "2026-12-11T06:13:19.830Z",
   "hubs": [
     {
       "id": "jax-1",
@@ -21,8 +21,26 @@
       "updatedAt": "2026-10-07T03:24:11.154Z"
     },
     {
-      "id": "hub-11003-ny-nassau-elmont",
+      "id": "hub-11003-ny-nassau-elmont-virginia-ave",
       "name": "NY-Nassau-Elmont",
+      "kind": "street",
+      "organization": "WRRAPD INC",
+      "displayName": "Wrrapd",
+      "recipientFirstName": "WRRAPD",
+      "recipientLastName": "INC",
+      "addressLine1": "321 VIRGINIA AVE",
+      "addressLine2": "",
+      "city": "ELMONT",
+      "state": "NY",
+      "postalCode": "11003",
+      "phone": "",
+      "active": true,
+      "notes": "Wrrapd Inc. street address. Hub 2.",
+      "updatedAt": "2026-12-11T06:13:19.830Z"
+    },
+    {
+      "id": "hub-11003-ny-nassau-elmont",
+      "name": "NY-Nassau-Elmont (PO Box)",
       "kind": "premium-po-box",
       "organization": "WRRAPD INC",
       "displayName": "Wrrapd",

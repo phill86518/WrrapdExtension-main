@@ -1,7 +1,7 @@
 # Stop & Shop floral vendor — Nassau / Elmont
 
 **Store:** Stop & Shop, 460 Franklin Avenue, Elmont NY 11003  
-**Hub:** `hub-11003-ny-nassau-elmont`  
+**Hubs (3 total):** Hub 1 `jax-1` (Jacksonville). Hub 2 `hub-11003-ny-nassau-elmont-virginia-ave` — Wrrapd Inc., 321 Virginia Ave, Elmont NY 11003 (serves Nassau first). Hub 3 `hub-11003-ny-nassau-elmont` — 778 Elmont Rd PO box (waitlist). Stop & Shop serves ZIPs nearest either Elmont hub.  
 **Code:** `lib/flowers/stopandshop.js` (wired through `stores.js`, `scrape.js`, `catalog.js`)
 
 ## Who gets these flowers
