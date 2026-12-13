@@ -74,6 +74,10 @@ export type DriverApplication = {
   inviteExpiredAt?: string;
   activatedAt: string;
   interviewAt: string;
+  interviewSlotAt?: string;
+  interviewBookedAt?: string;
+  interviewResentAt?: string;
+  interviewScheduleUrl?: string;
   interviewSkipped?: boolean;
   interviewSkippedAt?: string;
   rejectedAt?: string;

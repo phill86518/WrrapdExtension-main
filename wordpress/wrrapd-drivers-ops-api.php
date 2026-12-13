@@ -90,13 +90,17 @@ function wrrapd_drivers_run_admin_action( $app_id, $action, $opts = array() ) {
 			wrrapd_drivers_set_meta( $app_id, 'admin_notes', $notes );
 			wrrapd_drivers_set_meta( $app_id, 'notes_updated_at', gmdate( 'c' ) );
 		}
-		wrrapd_drivers_send_email(
-			$email,
-			'JoyRider application — next step: interview',
-			"Hi {$name},\n\nThank you for applying to drive with Wrrapd. We'd like a brief conversation as the next step. We'll reach out by email or text.\n\n— JoyRiders Team\n",
-			false,
-			wrrapd_drivers_admin_notify_email()
-		);
+		wrrapd_iv_send_invite_email( 'driver', $app_id );
+		return array( 'ok' => true, 'status' => 'interview' );
+	}
+
+	if ( $action === 'resend_interview' ) {
+		$current = (string) wrrapd_drivers_get_meta( $app_id, 'status' );
+		if ( $current !== 'interview' ) {
+			return array( 'ok' => false, 'error' => 'The scheduling email can only be resent while the status is interview.', 'status' => $current );
+		}
+		wrrapd_iv_send_invite_email( 'driver', $app_id, 'resend' );
+		wrrapd_drivers_set_meta( $app_id, 'interview_resent_at', gmdate( 'c' ) );
 		return array( 'ok' => true, 'status' => 'interview' );
 	}
 
@@ -133,6 +137,7 @@ function wrrapd_drivers_run_admin_action( $app_id, $action, $opts = array() ) {
 	}
 
 	if ( $action === 'reject' ) {
+		wrrapd_iv_release_for_app( 'driver', $app_id );
 		wrrapd_drivers_set_meta( $app_id, 'status', 'rejected' );
 		wrrapd_drivers_set_meta( $app_id, 'rejected_at', gmdate( 'c' ) );
 		wrrapd_drivers_set_meta( $app_id, 'reject_reason', $reason );
@@ -248,6 +253,7 @@ function wrrapd_drivers_run_admin_action( $app_id, $action, $opts = array() ) {
 		return array( 'ok' => true, 'status' => 'approved', 'passwordIssued' => true, 'resent' => true );
 	}
 	if ( $action === 'reset_to_review' ) {
+		wrrapd_iv_release_for_app( 'driver', $app_id );
 		$result = wrrapd_drivers_reset_application_to_under_review( $app_id );
 		if ( empty( $result['ok'] ) ) {
 			return array( 'ok' => false, 'error' => $result['error'] ?? 'Could not reset.' );
@@ -333,6 +339,10 @@ function wrrapd_drivers_ops_serialize_application( $id ) {
 		'inviteExpiredAt'         => wrrapd_drivers_get_meta( $id, 'invite_expired_at' ),
 		'activatedAt'             => wrrapd_drivers_get_meta( $id, 'activated_at' ),
 		'interviewAt'             => wrrapd_drivers_get_meta( $id, 'interview_at' ),
+		'interviewSlotAt'         => wrrapd_drivers_get_meta( $id, 'interview_slot_at' ),
+		'interviewBookedAt'       => wrrapd_drivers_get_meta( $id, 'interview_booked_at' ),
+		'interviewResentAt'       => wrrapd_drivers_get_meta( $id, 'interview_resent_at' ),
+		'interviewScheduleUrl'    => function_exists( 'wrrapd_iv_page_url' ) ? wrrapd_iv_page_url( 'driver', $id ) : '',
 		'interviewSkipped'        => wrrapd_drivers_get_meta( $id, 'interview_skipped' ) === '1',
 		'interviewSkippedAt'      => wrrapd_drivers_get_meta( $id, 'interview_skipped_at' ),
 		'rejectedAt'              => wrrapd_drivers_get_meta( $id, 'rejected_at' ),

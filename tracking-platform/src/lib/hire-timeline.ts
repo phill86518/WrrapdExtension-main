@@ -4,6 +4,9 @@ export type HireStampKey =
   | "submittedAt"
   | "createdAt"
   | "interviewAt"
+  | "interviewResentAt"
+  | "interviewBookedAt"
+  | "interviewSlotAt"
   | "interviewSkippedAt"
   | "approvedAt"
   | "inviteSentAt"
@@ -25,6 +28,9 @@ export const HIRE_TIMELINE_LABELS: { key: HireStampKey; label: string }[] = [
   { key: "submittedAt", label: "Application submitted" },
   { key: "createdAt", label: "Record created" },
   { key: "interviewAt", label: "Interview requested" },
+  { key: "interviewResentAt", label: "Scheduling email resent" },
+  { key: "interviewBookedAt", label: "Interview time picked" },
+  { key: "interviewSlotAt", label: "Zoom interview (booked time)" },
   { key: "interviewSkippedAt", label: "Interview skipped" },
   { key: "approvedAt", label: "Approved" },
   { key: "inviteSentAt", label: "Login invite sent" },

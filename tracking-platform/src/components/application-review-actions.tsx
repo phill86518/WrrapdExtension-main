@@ -39,7 +39,23 @@ type Props = {
   onboardingReopenedAt?: string;
   gigEvidenceStatus?: string;
   gigEvidenceNotes?: string;
+  /** Booked Zoom slot (ISO, Eastern offset) — empty while the candidate has not picked a time */
+  interviewSlotAt?: string;
+  interviewResentAt?: string;
+  /** Candidate's private scheduling page */
+  interviewScheduleUrl?: string;
 };
+
+function formatEt(iso: string, withWeekday = false): string {
+  return new Date(iso).toLocaleString("en-US", {
+    timeZone: "America/New_York",
+    weekday: withWeekday ? "short" : undefined,
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
 
 export function ApplicationReviewActions({
   appId,
@@ -58,6 +74,9 @@ export function ApplicationReviewActions({
   onboardingReopenedAt,
   gigEvidenceStatus = "",
   gigEvidenceNotes = "",
+  interviewSlotAt = "",
+  interviewResentAt = "",
+  interviewScheduleUrl = "",
 }: Props) {
   const [pending, setPending] = useState<string | null>(null);
   const busy = pending !== null;
@@ -78,6 +97,37 @@ export function ApplicationReviewActions({
   return (
     <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <h2 className="font-semibold">Review actions</h2>
+      {status === "interview" ? (
+        <div
+          className={`mt-3 rounded-lg border px-3 py-2 text-sm ${
+            interviewSlotAt
+              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+              : "border-amber-200 bg-amber-50 text-amber-900"
+          }`}
+        >
+          {interviewSlotAt ? (
+            <p className="font-semibold">Zoom interview booked: {formatEt(interviewSlotAt, true)} ET</p>
+          ) : (
+            <p className="font-semibold">Waiting for the candidate to pick a Zoom time</p>
+          )}
+          <p className="mt-1 text-xs">
+            {interviewSlotAt
+              ? "The Zoom link and calendar invite went out with the confirmation. A reminder goes out 2 hours before."
+              : "The scheduling email lists open 30-minute slots for the next 7 days."}
+            {interviewResentAt ? ` Scheduling email last resent ${formatEt(interviewResentAt)} ET.` : ""}
+          </p>
+          <p className="mt-1 flex flex-wrap gap-x-3 text-xs">
+            <Link href="/admin/applications/interviews" className="font-medium underline">
+              Interview calendar
+            </Link>
+            {interviewScheduleUrl ? (
+              <a href={interviewScheduleUrl} target="_blank" rel="noreferrer" className="font-medium underline">
+                Candidate&apos;s scheduling page
+              </a>
+            ) : null}
+          </p>
+        </div>
+      ) : null}
       {status === "approved" ? (
         <div
           className={`mt-3 rounded-lg border px-3 py-2 text-sm ${
@@ -267,7 +317,7 @@ export function ApplicationReviewActions({
 
           {/* Spent one-shot actions stay visible but dimmed after use */}
           {pastInterview && status !== "under_review" ? (
-            <Spent>✓ Zoom interview email sent</Spent>
+            <Spent>✓ Zoom scheduling email sent</Spent>
           ) : null}
           {pastApprove ? <Spent>✓ Approved for onboarding</Spent> : null}
           {pastReject ? <Spent>✓ Rejected</Spent> : null}
@@ -308,6 +358,20 @@ export function ApplicationReviewActions({
 
           {status === "interview" ? (
             <>
+              <button
+                type="submit"
+                name="action"
+                value="resend_interview"
+                disabled={busy}
+                className={`${BTN} border border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100`}
+                title={
+                  interviewSlotAt
+                    ? "Send the time picker again — the candidate can move their booking"
+                    : "Send the time picker again with the latest open slots"
+                }
+              >
+                {pending === "resend_interview" ? "Sending…" : "Resend scheduling email"}
+              </button>
               <button
                 type="submit"
                 name="action"

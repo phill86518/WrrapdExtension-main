@@ -103,18 +103,17 @@ function wrrapd_wrapstars_run_admin_action( $app_id, $action, $opts = array() ) 
 			wrrapd_wrapstars_set_meta( $app_id, 'admin_notes', $notes );
 			wrrapd_wrapstars_set_meta( $app_id, 'notes_updated_at', gmdate( 'c' ) );
 		}
-		$body  = "Hi {$name},\n\n";
-		$body .= "Thank you for applying to become a WrapStar!\n\n";
-		$body .= "We'd like to schedule a brief Zoom conversation as the next step in your application. ";
-		$body .= "The session may be recorded for our records. We will reach out by email and/or text message to find a time that works for you.\n\n";
-		$body .= "— WrapStars Team\n";
-		wrrapd_wrapstars_send_email(
-			$email,
-			'WrapStar application — next step: Zoom interview',
-			$body,
-			false,
-			wrrapd_wrapstars_admin_notify_email()
-		);
+		wrrapd_iv_send_invite_email( 'wrapstar', $app_id );
+		return array( 'ok' => true, 'status' => 'interview' );
+	}
+
+	if ( $action === 'resend_interview' ) {
+		$current_status = (string) wrrapd_wrapstars_get_meta( $app_id, 'status' );
+		if ( $current_status !== 'interview' ) {
+			return array( 'ok' => false, 'error' => 'The scheduling email can only be resent while the status is interview.', 'status' => $current_status );
+		}
+		wrrapd_iv_send_invite_email( 'wrapstar', $app_id, 'resend' );
+		wrrapd_wrapstars_set_meta( $app_id, 'interview_resent_at', gmdate( 'c' ) );
 		return array( 'ok' => true, 'status' => 'interview' );
 	}
 
@@ -162,6 +161,7 @@ function wrrapd_wrapstars_run_admin_action( $app_id, $action, $opts = array() ) 
 	}
 
 	if ( $action === 'reject' ) {
+		wrrapd_iv_release_for_app( 'wrapstar', $app_id );
 		wrrapd_wrapstars_set_meta( $app_id, 'status', 'rejected' );
 		wrrapd_wrapstars_set_meta( $app_id, 'rejected_at', gmdate( 'c' ) );
 		wrrapd_wrapstars_set_meta( $app_id, 'reject_reason', $reason );
@@ -295,6 +295,7 @@ function wrrapd_wrapstars_run_admin_action( $app_id, $action, $opts = array() ) 
 	}
 
 	if ( $action === 'reset_to_review' ) {
+		wrrapd_iv_release_for_app( 'wrapstar', $app_id );
 		$result = wrrapd_wrapstars_reset_application_to_under_review( $app_id );
 		if ( empty( $result['ok'] ) ) {
 			return array( 'ok' => false, 'error' => $result['error'] ?? 'Could not reset.' );
@@ -427,6 +428,10 @@ function wrrapd_wrapstars_ops_serialize_application( $id ) {
 		'inviteExpiredAt'            => wrrapd_wrapstars_get_meta( $id, 'invite_expired_at' ),
 		'activatedAt'                => wrrapd_wrapstars_get_meta( $id, 'activated_at' ),
 		'interviewAt'                => wrrapd_wrapstars_get_meta( $id, 'interview_at' ),
+		'interviewSlotAt'            => wrrapd_wrapstars_get_meta( $id, 'interview_slot_at' ),
+		'interviewBookedAt'          => wrrapd_wrapstars_get_meta( $id, 'interview_booked_at' ),
+		'interviewResentAt'          => wrrapd_wrapstars_get_meta( $id, 'interview_resent_at' ),
+		'interviewScheduleUrl'       => wrrapd_iv_page_url( 'wrapstar', $id ),
 		'interviewSkipped'           => wrrapd_wrapstars_get_meta( $id, 'interview_skipped' ) === '1',
 		'interviewSkippedAt'         => wrrapd_wrapstars_get_meta( $id, 'interview_skipped_at' ),
 		'rejectedAt'                 => wrrapd_wrapstars_get_meta( $id, 'rejected_at' ),
@@ -1037,4 +1042,877 @@ function wrrapd_wrapstars_ops_application_action( $request ) {
 		),
 		200
 	);
+}
+
+// --- Interview scheduling (one calendar shared by WrapStar, JoyRider and WrapRider) ---
+//
+// Candidate page: apply.wrrapd.com/interview/?r=<role>&a=<app id>&t=<token>[&slot=YmdHi]
+// Ops routes:     GET  /interview-calendar?days=7&offset=0
+//                 POST /interview-calendar { action: block|unblock|block_day|unblock_day|cancel, key?, date?, note?, notify? }
+// Each slot lives in its own wp_options row `wrrapd_iv_<YmdHi>` (JSON). INSERT IGNORE on the
+// unique option_name is what stops two candidates from taking the same time.
+
+/** @return DateTimeZone */
+function wrrapd_iv_tz() {
+	return new DateTimeZone( 'America/New_York' );
+}
+
+/** @return string */
+function wrrapd_iv_zoom_url() {
+	if ( defined( 'WRRAPD_INTERVIEW_ZOOM_URL' ) && WRRAPD_INTERVIEW_ZOOM_URL !== '' ) {
+		return (string) WRRAPD_INTERVIEW_ZOOM_URL;
+	}
+	return 'https://us02web.zoom.us/j/2804947434?pwd=QThObTNFckZjWGdqK09BWkN3N1FyQT09';
+}
+
+/** Slot start times (Eastern, 24h): 12–3 PM and 5–8 PM in 30-minute steps. */
+function wrrapd_iv_slot_times() {
+	return array( '12:00', '12:30', '13:00', '13:30', '14:00', '14:30', '17:00', '17:30', '18:00', '18:30', '19:00', '19:30' );
+}
+
+/** Candidates may book this many days out, starting today. */
+function wrrapd_iv_candidate_days() {
+	return 7;
+}
+
+/** Earliest bookable slot is this many minutes from now. */
+function wrrapd_iv_lead_minutes() {
+	return 120;
+}
+
+/** @return array<string, array{label:string,cpt:string,prefix:string}> */
+function wrrapd_iv_roles() {
+	return array(
+		'wrapstar'  => array( 'label' => 'WrapStar', 'cpt' => 'WRRAPD_WRAPSTARS_CPT', 'prefix' => 'wrrapd_wrapstars' ),
+		'driver'    => array( 'label' => 'JoyRider', 'cpt' => 'WRRAPD_DRIVERS_CPT', 'prefix' => 'wrrapd_drivers' ),
+		'wraprider' => array( 'label' => 'WrapRider', 'cpt' => 'WRRAPD_WRAPRIDERS_CPT', 'prefix' => 'wrrapd_wrapriders' ),
+	);
+}
+
+/**
+ * @return array{role:string,label:string,id:int,email:string,name:string,full_name:string,status:string,slot:string}|null
+ */
+function wrrapd_iv_app( $role, $app_id ) {
+	$roles = wrrapd_iv_roles();
+	if ( ! isset( $roles[ $role ] ) || ! defined( $roles[ $role ]['cpt'] ) ) {
+		return null;
+	}
+	$r    = $roles[ $role ];
+	$id   = (int) $app_id;
+	$post = get_post( $id );
+	if ( ! $post || $post->post_type !== constant( $r['cpt'] ) ) {
+		return null;
+	}
+	$get   = $r['prefix'] . '_get_meta';
+	$greet = $r['prefix'] . '_greeting_name';
+	$name  = function_exists( $greet ) ? (string) $greet( $id ) : (string) $get( $id, 'first_name' );
+	return array(
+		'role'      => $role,
+		'label'     => $r['label'],
+		'id'        => $id,
+		'email'     => (string) $get( $id, 'email' ),
+		'name'      => $name,
+		'full_name' => (string) $get( $id, 'full_name' ),
+		'status'    => (string) $get( $id, 'status' ),
+		'slot'      => (string) $get( $id, 'interview_slot' ),
+	);
+}
+
+function wrrapd_iv_set_meta( $role, $app_id, $key, $value ) {
+	$roles = wrrapd_iv_roles();
+	if ( isset( $roles[ $role ] ) ) {
+		call_user_func( $roles[ $role ]['prefix'] . '_set_meta', (int) $app_id, $key, $value );
+	}
+}
+
+function wrrapd_iv_get_meta( $role, $app_id, $key ) {
+	$roles = wrrapd_iv_roles();
+	return isset( $roles[ $role ] ) ? (string) call_user_func( $roles[ $role ]['prefix'] . '_get_meta', (int) $app_id, $key ) : '';
+}
+
+function wrrapd_iv_key_ok( $key ) {
+	return is_string( $key ) && preg_match( '/^\d{12}$/', $key ) === 1;
+}
+
+/** @return DateTimeImmutable|null */
+function wrrapd_iv_key_dt( $key ) {
+	if ( ! wrrapd_iv_key_ok( $key ) ) {
+		return null;
+	}
+	$dt = DateTimeImmutable::createFromFormat( '!YmdHi', $key, wrrapd_iv_tz() );
+	return $dt ? $dt : null;
+}
+
+/** "Monday, December 14 at 12:30 PM ET" */
+function wrrapd_iv_label( $key, $format = 'l, F j \a\t g:i A' ) {
+	$dt = wrrapd_iv_key_dt( $key );
+	return $dt ? $dt->format( $format ) . ' ET' : '';
+}
+
+/**
+ * Slot keys per Eastern day.
+ *
+ * @return array<string, string[]> date (Y-m-d) => slot keys
+ */
+function wrrapd_iv_window( $days, $offset = 0 ) {
+	$tz    = wrrapd_iv_tz();
+	$today = new DateTimeImmutable( 'today', $tz );
+	$out   = array();
+	for ( $d = 0; $d < (int) $days; $d++ ) {
+		$day = $today->modify( '+' . ( $d + (int) $offset ) . ' days' );
+		$out[ $day->format( 'Y-m-d' ) ] = wrrapd_iv_day_keys( $day->format( 'Y-m-d' ) );
+	}
+	return $out;
+}
+
+/** @return string[] */
+function wrrapd_iv_day_keys( $date ) {
+	$day = DateTimeImmutable::createFromFormat( '!Y-m-d', (string) $date, wrrapd_iv_tz() );
+	if ( ! $day ) {
+		return array();
+	}
+	$keys = array();
+	foreach ( wrrapd_iv_slot_times() as $t ) {
+		list( $h, $m ) = array_map( 'intval', explode( ':', $t ) );
+		$keys[]        = $day->setTime( $h, $m )->format( 'YmdHi' );
+	}
+	return $keys;
+}
+
+/** @return array{Afternoon:string[],Evening:string[]} */
+function wrrapd_iv_group_keys( $keys ) {
+	$out = array( 'Afternoon' => array(), 'Evening' => array() );
+	foreach ( $keys as $key ) {
+		$out[ (int) substr( $key, 8, 2 ) < 17 ? 'Afternoon' : 'Evening' ][] = $key;
+	}
+	return $out;
+}
+
+function wrrapd_iv_option_name( $key ) {
+	return 'wrrapd_iv_' . $key;
+}
+
+/** @return array<string, array<string,mixed>> slot key => entry */
+function wrrapd_iv_entries() {
+	global $wpdb;
+	$rows = $wpdb->get_results(
+		$wpdb->prepare(
+			"SELECT option_name, option_value FROM {$wpdb->options} WHERE option_name LIKE %s",
+			$wpdb->esc_like( 'wrrapd_iv_' ) . '%'
+		),
+		ARRAY_A
+	);
+	$out = array();
+	foreach ( (array) $rows as $row ) {
+		$key = substr( (string) $row['option_name'], 10 );
+		$val = json_decode( (string) $row['option_value'], true );
+		if ( wrrapd_iv_key_ok( $key ) && is_array( $val ) ) {
+			$out[ $key ] = $val;
+		}
+	}
+	return $out;
+}
+
+/** @return array<string,mixed>|null */
+function wrrapd_iv_get_entry( $key ) {
+	global $wpdb;
+	$raw = $wpdb->get_var(
+		$wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", wrrapd_iv_option_name( $key ) )
+	);
+	$val = $raw !== null ? json_decode( (string) $raw, true ) : null;
+	return is_array( $val ) ? $val : null;
+}
+
+/** Atomic: true only for the request that created the row. */
+function wrrapd_iv_claim( $key, $data ) {
+	global $wpdb;
+	$done = $wpdb->query(
+		$wpdb->prepare(
+			"INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
+			wrrapd_iv_option_name( $key ),
+			wp_json_encode( $data )
+		)
+	);
+	return (int) $done === 1;
+}
+
+function wrrapd_iv_release( $key ) {
+	global $wpdb;
+	$wpdb->delete( $wpdb->options, array( 'option_name' => wrrapd_iv_option_name( $key ) ) );
+}
+
+/** open | booked | blocked | past | mine */
+function wrrapd_iv_slot_state( $key, $entries, $now, $app = null ) {
+	if ( isset( $entries[ $key ] ) ) {
+		$e = $entries[ $key ];
+		if ( ( $e['type'] ?? '' ) === 'booking' ) {
+			if ( $app && ( $e['role'] ?? '' ) === $app['role'] && (int) ( $e['app_id'] ?? 0 ) === (int) $app['id'] ) {
+				return 'mine';
+			}
+			return 'booked';
+		}
+		return 'blocked';
+	}
+	$dt = wrrapd_iv_key_dt( $key );
+	if ( ! $dt || $dt->getTimestamp() < $now + wrrapd_iv_lead_minutes() * MINUTE_IN_SECONDS ) {
+		return 'past';
+	}
+	return 'open';
+}
+
+function wrrapd_iv_token( $role, $app_id ) {
+	return substr( hash_hmac( 'sha256', 'wrrapd-interview|' . $role . '|' . (int) $app_id, wp_salt( 'auth' ) ), 0, 32 );
+}
+
+function wrrapd_iv_page_url( $role, $app_id, $slot = '' ) {
+	$args = array(
+		'r' => $role,
+		'a' => (int) $app_id,
+		't' => wrrapd_iv_token( $role, $app_id ),
+	);
+	if ( $slot !== '' ) {
+		$args['slot'] = $slot;
+	}
+	$base = function_exists( 'wrrapd_wrapstars_apply_url' ) ? wrrapd_wrapstars_apply_url( '/interview/' ) : home_url( '/interview/' );
+	return add_query_arg( $args, $base );
+}
+
+function wrrapd_iv_google_calendar_url( $key ) {
+	$start = wrrapd_iv_key_dt( $key );
+	if ( ! $start ) {
+		return '';
+	}
+	$utc = new DateTimeZone( 'UTC' );
+	$s   = $start->setTimezone( $utc );
+	$e   = $s->modify( '+30 minutes' );
+	return add_query_arg(
+		array(
+			'action'   => 'TEMPLATE',
+			'text'     => rawurlencode( 'Wrrapd interview (Zoom)' ),
+			'dates'    => $s->format( 'Ymd\THis\Z' ) . '/' . $e->format( 'Ymd\THis\Z' ),
+			'details'  => rawurlencode( 'Join Zoom: ' . wrrapd_iv_zoom_url() ),
+			'location' => rawurlencode( wrrapd_iv_zoom_url() ),
+		),
+		'https://calendar.google.com/calendar/render'
+	);
+}
+
+/** iCalendar text; same UID per application so a reschedule updates the existing event. */
+function wrrapd_iv_ics( $app, $key, $sequence ) {
+	$start = wrrapd_iv_key_dt( $key );
+	if ( ! $start ) {
+		return '';
+	}
+	$utc  = new DateTimeZone( 'UTC' );
+	$s    = $start->setTimezone( $utc );
+	$e    = $s->modify( '+30 minutes' );
+	$zoom = wrrapd_iv_zoom_url();
+	$esc  = static function ( $text ) {
+		return str_replace( array( '\\', ';', ',', "\n" ), array( '\\\\', '\;', '\,', '\n' ), (string) $text );
+	};
+	$lines = array(
+		'BEGIN:VCALENDAR',
+		'VERSION:2.0',
+		'PRODID:-//Wrrapd//Interview//EN',
+		'METHOD:PUBLISH',
+		'BEGIN:VEVENT',
+		'UID:wrrapd-interview-' . $app['role'] . '-' . $app['id'] . '@wrrapd.com',
+		'SEQUENCE:' . (int) $sequence,
+		'DTSTAMP:' . gmdate( 'Ymd\THis\Z' ),
+		'DTSTART:' . $s->format( 'Ymd\THis\Z' ),
+		'DTEND:' . $e->format( 'Ymd\THis\Z' ),
+		'SUMMARY:' . $esc( 'Wrrapd interview (Zoom)' ),
+		'DESCRIPTION:' . $esc( 'Join Zoom: ' . $zoom ),
+		'LOCATION:' . $esc( $zoom ),
+		'URL:' . $zoom,
+		'END:VEVENT',
+		'END:VCALENDAR',
+	);
+	return implode( "\r\n", $lines ) . "\r\n";
+}
+
+/** HTML mail from admin@, BCC admin so a copy lands in the team inbox. */
+function wrrapd_iv_mail( $to, $subject, $html, $attachments = array() ) {
+	$from    = function_exists( 'wrrapd_wrapstars_from_email_address' ) ? wrrapd_wrapstars_from_email_address() : 'admin@wrrapd.com';
+	$admin   = function_exists( 'wrrapd_wrapstars_admin_notify_email' ) ? wrrapd_wrapstars_admin_notify_email() : 'admin@wrrapd.com';
+	$headers = array(
+		'Content-Type: text/html; charset=UTF-8',
+		'From: Wrrapd <' . $from . '>',
+		'Reply-To: ' . $from,
+	);
+	if ( is_email( $admin ) && strtolower( $admin ) !== strtolower( (string) $to ) ) {
+		$headers[] = 'Bcc: ' . $admin;
+	}
+	return wp_mail( $to, $subject, $html, $headers, $attachments );
+}
+
+function wrrapd_iv_email_html( $kicker, $body ) {
+	$logo = function_exists( 'wrrapd_wrapstars_brand_logo_url' ) ? wrrapd_wrapstars_brand_logo_url() : '';
+	return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>'
+		. '<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,460;9..144,560;9..144,650&display=swap" rel="stylesheet"/></head>'
+		. '<body style="margin:0;padding:0;background:#f3f1ec;">'
+		. '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f3f1ec;padding:24px 10px;"><tr><td align="center">'
+		. '<table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e5e1d8;">'
+		. '<tr><td style="background:#0c0638;padding:16px 24px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>'
+		. '<td style="font-family:Fraunces,Georgia,serif;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#f6b933;font-weight:650;">' . esc_html( $kicker ) . '</td>'
+		. ( $logo !== '' ? '<td align="right"><img src="' . esc_url( $logo ) . '" width="110" alt="Wrrapd" style="display:block;width:110px;height:auto;border:0;"/></td>' : '' )
+		. '</tr></table></td></tr>'
+		. '<tr><td style="padding:24px 24px 8px;font-family:Fraunces,Georgia,\'Times New Roman\',serif;color:#0f172a;font-size:16px;line-height:1.55;font-weight:460;">' . $body . '</td></tr>'
+		. '<tr><td style="padding:14px 24px 20px;font-family:Fraunces,Georgia,serif;font-size:12px;color:#94a3b8;border-top:1px solid #eef1f5;">&copy; Wrrapd Inc. &middot; Wrapping Happiness</td></tr>'
+		. '</table></td></tr></table></body></html>';
+}
+
+function wrrapd_iv_email_button( $url, $label ) {
+	return '<a href="' . esc_url( $url ) . '" style="display:inline-block;background:#f6b933;color:#0f0351;font-family:Fraunces,Georgia,serif;font-weight:650;font-size:16px;padding:12px 24px;border-radius:999px;text-decoration:none;">' . esc_html( $label ) . '</a>';
+}
+
+/** Seven-day grid of slot links (grey = not available when the email was sent). */
+function wrrapd_iv_email_grid( $app ) {
+	$entries = wrrapd_iv_entries();
+	$now     = time();
+	$chip    = 'display:inline-block;margin:0 4px 4px 0;width:50px;padding:7px 0;text-align:center;border-radius:6px;font-family:Fraunces,Georgia,serif;font-size:13px;font-weight:650;text-decoration:none;';
+	$html    = '';
+	foreach ( wrrapd_iv_window( wrrapd_iv_candidate_days() ) as $date => $keys ) {
+		$day  = DateTimeImmutable::createFromFormat( '!Y-m-d', $date, wrrapd_iv_tz() );
+		$rows = '';
+		foreach ( wrrapd_iv_group_keys( $keys ) as $group => $gkeys ) {
+			$chips = '';
+			foreach ( $gkeys as $key ) {
+				$label = wrrapd_iv_key_dt( $key )->format( 'g:i' );
+				$state = wrrapd_iv_slot_state( $key, $entries, $now, $app );
+				if ( $state === 'open' ) {
+					$chips .= '<a href="' . esc_url( wrrapd_iv_page_url( $app['role'], $app['id'], $key ) ) . '" style="' . $chip . 'background:#f6b933;color:#0f0351;">' . esc_html( $label ) . '</a>';
+				} elseif ( $state === 'mine' ) {
+					$chips .= '<span style="' . $chip . 'background:#0c0638;color:#ffffff;">' . esc_html( $label ) . '</span>';
+				} else {
+					$chips .= '<span style="' . $chip . 'background:#eef0f3;color:#b3bac5;text-decoration:line-through;">' . esc_html( $label ) . '</span>';
+				}
+			}
+			$rows .= '<div style="font-size:11px;letter-spacing:0.06em;text-transform:uppercase;color:#94a3b8;margin:2px 0 3px;">' . esc_html( $group ) . ' &middot; PM</div><div>' . $chips . '</div>';
+		}
+		$html .= '<tr><td style="padding:10px 0 6px;border-top:1px solid #eef1f5;">'
+			. '<div style="font-size:15px;font-weight:560;color:#0f172a;margin:0 0 4px;">' . esc_html( $day->format( 'l, M j' ) ) . '</div>'
+			. $rows . '</td></tr>';
+	}
+	return '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:6px 0 14px;">' . $html . '</table>';
+}
+
+/**
+ * Scheduling email with the seven-day grid.
+ *
+ * @param string $context invite|resend|reschedule
+ */
+function wrrapd_iv_send_invite_email( $role, $app_id, $context = 'invite' ) {
+	$app = wrrapd_iv_app( $role, $app_id );
+	if ( ! $app || ! is_email( $app['email'] ) ) {
+		return false;
+	}
+	$page = wrrapd_iv_page_url( $role, $app['id'] );
+	if ( $context === 'reschedule' ) {
+		$subject = 'Please pick a new time for your Wrrapd interview';
+		$lead    = 'We need to move your Zoom interview. Please pick a new time that works for you:';
+	} else {
+		$subject = $app['label'] . ' application — pick your Zoom interview time';
+		$lead    = 'Thank you for applying to become a ' . $app['label'] . '! We would love to meet you on a short Zoom interview (about 30 minutes). Pick a time that works for you:';
+	}
+	$body = '<p style="margin:0 0 14px;">Hi ' . esc_html( $app['name'] ) . ',</p>'
+		. '<p style="margin:0 0 6px;">' . esc_html( $lead ) . '</p>'
+		. wrrapd_iv_email_grid( $app )
+		. '<p style="margin:0 0 18px;">' . wrrapd_iv_email_button( $page, 'See all times' ) . '</p>'
+		. '<p style="margin:0 0 6px;font-size:13px;color:#64748b;">All times are Eastern Time (ET).'
+		. ( $role === 'wrapstar' ? ' The interview may be recorded for our records.' : '' ) . '</p>'
+		. '<p style="margin:18px 0 0;">Warmly,<br/><strong>Team Wrrapd</strong></p>';
+	return wrrapd_iv_mail( $app['email'], $subject, wrrapd_iv_email_html( 'Zoom interview', $body ) );
+}
+
+function wrrapd_iv_send_confirmation_email( $app, $key, $rescheduled ) {
+	if ( ! is_email( $app['email'] ) ) {
+		return false;
+	}
+	$when    = wrrapd_iv_label( $key );
+	$zoom    = wrrapd_iv_zoom_url();
+	$subject = ( $rescheduled ? 'Updated: your' : 'Your' ) . ' Wrrapd Zoom interview — ' . wrrapd_iv_label( $key, 'D, M j \a\t g:i A' );
+	$body    = '<p style="margin:0 0 14px;">Hi ' . esc_html( $app['name'] ) . ',</p>'
+		. '<p style="margin:0 0 14px;">You are all set! Your Zoom interview is on</p>'
+		. '<p style="margin:0 0 18px;font-size:22px;font-weight:560;color:#0c0638;">' . esc_html( $when ) . '</p>'
+		. '<p style="margin:0 0 18px;">' . wrrapd_iv_email_button( $zoom, 'Join Zoom' ) . '</p>'
+		. '<p style="margin:0 0 10px;font-size:14px;color:#334155;">Zoom link: <a href="' . esc_url( $zoom ) . '" style="color:#0f0351;">' . esc_html( $zoom ) . '</a></p>'
+		. '<p style="margin:0 0 10px;font-size:14px;"><a href="' . esc_url( wrrapd_iv_google_calendar_url( $key ) ) . '" style="color:#0f0351;">Add to Google Calendar</a> &middot; calendar file attached</p>'
+		. '<p style="margin:0 0 10px;font-size:14px;color:#64748b;">Need a different time? <a href="' . esc_url( wrrapd_iv_page_url( $app['role'], $app['id'] ) ) . '" style="color:#0f0351;">Pick a new one</a>.</p>'
+		. '<p style="margin:18px 0 0;">See you soon,<br/><strong>Team Wrrapd</strong></p>';
+
+	$attachments = array();
+	$dir         = trailingslashit( get_temp_dir() ) . 'wrrapd-iv-' . wp_generate_password( 12, false, false );
+	$ics         = wrrapd_iv_ics( $app, $key, (int) wrrapd_iv_get_meta( $app['role'], $app['id'], 'interview_booking_count' ) );
+	if ( $ics !== '' && wp_mkdir_p( $dir ) && file_put_contents( $dir . '/Wrrapd-interview.ics', $ics ) !== false ) {
+		$attachments[] = $dir . '/Wrrapd-interview.ics';
+	}
+	$sent = wrrapd_iv_mail( $app['email'], $subject, wrrapd_iv_email_html( 'Interview confirmed', $body ), $attachments );
+	foreach ( $attachments as $file ) {
+		@unlink( $file );
+	}
+	if ( is_dir( $dir ) ) {
+		@rmdir( $dir );
+	}
+	return $sent;
+}
+
+add_action( 'wrrapd_iv_reminder', 'wrrapd_iv_send_reminder', 10, 3 );
+
+function wrrapd_iv_schedule_reminder( $role, $app_id, $key ) {
+	$dt = wrrapd_iv_key_dt( $key );
+	if ( ! $dt ) {
+		return;
+	}
+	$at = $dt->getTimestamp() - 2 * HOUR_IN_SECONDS;
+	if ( $at > time() + 5 * MINUTE_IN_SECONDS ) {
+		wp_schedule_single_event( $at, 'wrrapd_iv_reminder', array( $role, (int) $app_id, $key ) );
+	}
+}
+
+function wrrapd_iv_unschedule_reminder( $role, $app_id, $key ) {
+	$args = array( $role, (int) $app_id, $key );
+	$next = wp_next_scheduled( 'wrrapd_iv_reminder', $args );
+	if ( $next ) {
+		wp_unschedule_event( $next, 'wrrapd_iv_reminder', $args );
+	}
+}
+
+function wrrapd_iv_send_reminder( $role, $app_id, $key ) {
+	$app = wrrapd_iv_app( $role, $app_id );
+	$dt  = wrrapd_iv_key_dt( $key );
+	if ( ! $app || ! $dt || $app['slot'] !== $key || $app['status'] !== 'interview' || time() >= $dt->getTimestamp() ) {
+		return;
+	}
+	$zoom = wrrapd_iv_zoom_url();
+	$body = '<p style="margin:0 0 14px;">Hi ' . esc_html( $app['name'] ) . ',</p>'
+		. '<p style="margin:0 0 14px;">A friendly reminder: your Wrrapd Zoom interview is today at <strong>' . esc_html( $dt->format( 'g:i A' ) ) . ' ET</strong>.</p>'
+		. '<p style="margin:0 0 18px;">' . wrrapd_iv_email_button( $zoom, 'Join Zoom' ) . '</p>'
+		. '<p style="margin:0 0 10px;font-size:14px;color:#334155;">Zoom link: <a href="' . esc_url( $zoom ) . '" style="color:#0f0351;">' . esc_html( $zoom ) . '</a></p>'
+		. '<p style="margin:18px 0 0;">See you soon,<br/><strong>Team Wrrapd</strong></p>';
+	wrrapd_iv_mail( $app['email'], 'Reminder: your Wrrapd interview today at ' . $dt->format( 'g:i A' ) . ' ET', wrrapd_iv_email_html( 'Interview today', $body ) );
+}
+
+/** Free a booked slot only when it belongs to this application. */
+function wrrapd_iv_release_if_owner( $key, $role, $app_id ) {
+	$e = wrrapd_iv_get_entry( $key );
+	if ( $e && ( $e['type'] ?? '' ) === 'booking' && ( $e['role'] ?? '' ) === $role && (int) ( $e['app_id'] ?? 0 ) === (int) $app_id ) {
+		wrrapd_iv_release( $key );
+	}
+}
+
+/** Called on reject / reset / admin cancel: frees the slot and clears the booking on the application. */
+function wrrapd_iv_release_for_app( $role, $app_id ) {
+	$slot = wrrapd_iv_get_meta( $role, $app_id, 'interview_slot' );
+	if ( $slot === '' ) {
+		return;
+	}
+	wrrapd_iv_release_if_owner( $slot, $role, $app_id );
+	wrrapd_iv_unschedule_reminder( $role, $app_id, $slot );
+	wrrapd_iv_set_meta( $role, $app_id, 'interview_slot', '' );
+	wrrapd_iv_set_meta( $role, $app_id, 'interview_slot_at', '' );
+}
+
+/**
+ * Candidate books (or moves) their interview.
+ *
+ * @return array{ok:bool,error?:string,rescheduled?:bool}
+ */
+function wrrapd_iv_book( $role, $app_id, $key ) {
+	$app = wrrapd_iv_app( $role, $app_id );
+	if ( ! $app ) {
+		return array( 'ok' => false, 'error' => 'This scheduling link is no longer valid.' );
+	}
+	if ( $app['status'] !== 'interview' ) {
+		return array( 'ok' => false, 'error' => 'Scheduling is closed for this application.' );
+	}
+	if ( ! wrrapd_iv_key_ok( $key ) ) {
+		return array( 'ok' => false, 'error' => 'Please pick a time.' );
+	}
+	if ( $key === $app['slot'] ) {
+		return array( 'ok' => true, 'rescheduled' => false );
+	}
+	$allowed = array();
+	foreach ( wrrapd_iv_window( wrrapd_iv_candidate_days() ) as $keys ) {
+		$allowed = array_merge( $allowed, $keys );
+	}
+	$dt = wrrapd_iv_key_dt( $key );
+	if ( ! in_array( $key, $allowed, true ) || ! $dt ) {
+		return array( 'ok' => false, 'error' => 'Please pick one of the times shown.' );
+	}
+	if ( $dt->getTimestamp() < time() + wrrapd_iv_lead_minutes() * MINUTE_IN_SECONDS ) {
+		return array( 'ok' => false, 'error' => 'That time is too soon. Please pick a later time.' );
+	}
+	$claimed = wrrapd_iv_claim(
+		$key,
+		array(
+			'type'   => 'booking',
+			'role'   => $role,
+			'app_id' => (int) $app['id'],
+			'name'   => $app['full_name'] !== '' ? $app['full_name'] : $app['name'],
+			'email'  => $app['email'],
+			'at'     => gmdate( 'c' ),
+		)
+	);
+	if ( ! $claimed ) {
+		return array( 'ok' => false, 'error' => 'Sorry, that time was just taken. Please pick another.' );
+	}
+	$old = $app['slot'];
+	if ( $old !== '' ) {
+		wrrapd_iv_release_if_owner( $old, $role, $app['id'] );
+		wrrapd_iv_unschedule_reminder( $role, $app['id'], $old );
+	}
+	wrrapd_iv_set_meta( $role, $app['id'], 'interview_slot', $key );
+	wrrapd_iv_set_meta( $role, $app['id'], 'interview_slot_at', $dt->format( 'c' ) );
+	wrrapd_iv_set_meta( $role, $app['id'], 'interview_booked_at', gmdate( 'c' ) );
+	wrrapd_iv_set_meta( $role, $app['id'], 'interview_booking_count', (string) ( (int) wrrapd_iv_get_meta( $role, $app['id'], 'interview_booking_count' ) + 1 ) );
+	wrrapd_iv_schedule_reminder( $role, $app['id'], $key );
+	wrrapd_iv_send_confirmation_email( $app, $key, $old !== '' );
+	return array( 'ok' => true, 'rescheduled' => $old !== '' );
+}
+
+// --- Ops routes (Command Center → Applications → Interview calendar) ---
+
+add_action( 'rest_api_init', 'wrrapd_iv_register_rest_routes' );
+
+function wrrapd_iv_register_rest_routes() {
+	register_rest_route(
+		'wrrapd/v1',
+		'/interview-calendar',
+		array(
+			array(
+				'methods'             => 'GET',
+				'callback'            => 'wrrapd_iv_rest_get',
+				'permission_callback' => 'wrrapd_wrapstars_ops_api_permission',
+			),
+			array(
+				'methods'             => 'POST',
+				'callback'            => 'wrrapd_iv_rest_post',
+				'permission_callback' => 'wrrapd_wrapstars_ops_api_permission',
+			),
+		)
+	);
+}
+
+function wrrapd_iv_rest_get( $request ) {
+	$days    = max( 1, min( 21, (int) ( $request->get_param( 'days' ) ?: 7 ) ) );
+	$offset  = max( -7, min( 56, (int) $request->get_param( 'offset' ) ) );
+	$entries = wrrapd_iv_entries();
+	$now     = time();
+	$out     = array();
+	foreach ( wrrapd_iv_window( $days, $offset ) as $date => $keys ) {
+		$day   = DateTimeImmutable::createFromFormat( '!Y-m-d', $date, wrrapd_iv_tz() );
+		$slots = array();
+		foreach ( $keys as $key ) {
+			$dt    = wrrapd_iv_key_dt( $key );
+			$state = wrrapd_iv_slot_state( $key, $entries, $now );
+			$row   = array(
+				'key'   => $key,
+				'start' => $dt->format( 'c' ),
+				'label' => $dt->format( 'g:i A' ),
+				'state' => $state,
+			);
+			if ( $state === 'booked' ) {
+				$e              = $entries[ $key ];
+				$row['booking'] = array(
+					'role'     => (string) ( $e['role'] ?? '' ),
+					'appId'    => (int) ( $e['app_id'] ?? 0 ),
+					'name'     => (string) ( $e['name'] ?? '' ),
+					'email'    => (string) ( $e['email'] ?? '' ),
+					'bookedAt' => (string) ( $e['at'] ?? '' ),
+				);
+			} elseif ( $state === 'blocked' ) {
+				$row['note'] = (string) ( $entries[ $key ]['note'] ?? '' );
+			}
+			$slots[] = $row;
+		}
+		$out[] = array(
+			'date'  => $date,
+			'label' => $day->format( 'D, M j' ),
+			'slots' => $slots,
+		);
+	}
+	$upcoming = array();
+	foreach ( $entries as $key => $e ) {
+		$dt = wrrapd_iv_key_dt( $key );
+		if ( ( $e['type'] ?? '' ) !== 'booking' || ! $dt || $dt->getTimestamp() < $now - HOUR_IN_SECONDS ) {
+			continue;
+		}
+		$upcoming[] = array(
+			'key'   => $key,
+			'start' => $dt->format( 'c' ),
+			'role'  => (string) ( $e['role'] ?? '' ),
+			'appId' => (int) ( $e['app_id'] ?? 0 ),
+			'name'  => (string) ( $e['name'] ?? '' ),
+			'email' => (string) ( $e['email'] ?? '' ),
+		);
+	}
+	usort(
+		$upcoming,
+		static function ( $a, $b ) {
+			return strcmp( $a['key'], $b['key'] );
+		}
+	);
+	return new WP_REST_Response(
+		array(
+			'ok'            => true,
+			'timezone'      => 'America/New_York',
+			'zoomUrl'       => wrrapd_iv_zoom_url(),
+			'leadMinutes'   => wrrapd_iv_lead_minutes(),
+			'candidateDays' => wrrapd_iv_candidate_days(),
+			'days'          => $out,
+			'upcoming'      => $upcoming,
+		),
+		200
+	);
+}
+
+function wrrapd_iv_rest_post( $request ) {
+	$body   = $request->get_json_params();
+	$body   = is_array( $body ) ? $body : array();
+	$action = sanitize_key( (string) ( $body['action'] ?? '' ) );
+	$key    = preg_replace( '/\D/', '', (string) ( $body['key'] ?? '' ) );
+	$date   = (string) ( $body['date'] ?? '' );
+	$note   = sanitize_text_field( (string) ( $body['note'] ?? '' ) );
+	$fail   = static function ( $msg ) {
+		return new WP_Error( 'interview_calendar', $msg, array( 'status' => 400 ) );
+	};
+	$block  = array(
+		'type' => 'block',
+		'note' => $note,
+		'at'   => gmdate( 'c' ),
+	);
+
+	if ( in_array( $action, array( 'block', 'unblock', 'cancel' ), true ) && ! wrrapd_iv_key_dt( $key ) ) {
+		return $fail( 'Unknown time slot.' );
+	}
+	if ( in_array( $action, array( 'block_day', 'unblock_day' ), true ) && ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ) {
+		return $fail( 'Unknown day.' );
+	}
+
+	if ( $action === 'block' ) {
+		if ( ! wrrapd_iv_claim( $key, $block ) ) {
+			return $fail( 'That slot is already booked or blocked.' );
+		}
+	} elseif ( $action === 'unblock' ) {
+		$e = wrrapd_iv_get_entry( $key );
+		if ( ! $e || ( $e['type'] ?? '' ) !== 'block' ) {
+			return $fail( 'That slot is not blocked.' );
+		}
+		wrrapd_iv_release( $key );
+	} elseif ( $action === 'block_day' ) {
+		foreach ( wrrapd_iv_day_keys( $date ) as $k ) {
+			wrrapd_iv_claim( $k, $block );
+		}
+	} elseif ( $action === 'unblock_day' ) {
+		foreach ( wrrapd_iv_day_keys( $date ) as $k ) {
+			$e = wrrapd_iv_get_entry( $k );
+			if ( $e && ( $e['type'] ?? '' ) === 'block' ) {
+				wrrapd_iv_release( $k );
+			}
+		}
+	} elseif ( $action === 'cancel' ) {
+		$e = wrrapd_iv_get_entry( $key );
+		if ( ! $e || ( $e['type'] ?? '' ) !== 'booking' ) {
+			return $fail( 'No booking in that slot.' );
+		}
+		$role   = (string) ( $e['role'] ?? '' );
+		$app_id = (int) ( $e['app_id'] ?? 0 );
+		wrrapd_iv_release( $key );
+		if ( wrrapd_iv_app( $role, $app_id ) ) {
+			wrrapd_iv_release_for_app( $role, $app_id );
+			wrrapd_iv_set_meta( $role, $app_id, 'interview_cancelled_at', gmdate( 'c' ) );
+			if ( ! empty( $body['notify'] ) ) {
+				wrrapd_iv_send_invite_email( $role, $app_id, 'reschedule' );
+			}
+		}
+	} else {
+		return $fail( 'Unknown action.' );
+	}
+	return new WP_REST_Response( array( 'ok' => true ), 200 );
+}
+
+// --- Candidate booking page ---
+
+add_action( 'template_redirect', 'wrrapd_iv_maybe_render_page', 0 );
+
+function wrrapd_iv_maybe_render_page() {
+	if ( is_admin() || ! function_exists( 'wrrapd_wrapstars_is_portal_host' ) || ! wrrapd_wrapstars_is_portal_host() ) {
+		return;
+	}
+	$path = '/' . trim( (string) wp_parse_url( isset( $_SERVER['REQUEST_URI'] ) ? (string) $_SERVER['REQUEST_URI'] : '/', PHP_URL_PATH ), '/' );
+	if ( $path !== '/interview' ) {
+		return;
+	}
+	if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+		define( 'DONOTCACHEPAGE', true );
+	}
+	nocache_headers();
+	status_header( 200 );
+
+	$role  = isset( $_REQUEST['r'] ) ? sanitize_key( wp_unslash( $_REQUEST['r'] ) ) : '';
+	$id    = isset( $_REQUEST['a'] ) ? absint( $_REQUEST['a'] ) : 0;
+	$token = isset( $_REQUEST['t'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['t'] ) ) : '';
+	$app   = ( $role !== '' && $id > 0 && hash_equals( wrrapd_iv_token( $role, $id ), $token ) ) ? wrrapd_iv_app( $role, $id ) : null;
+	$error = '';
+
+	if ( $app && isset( $_SERVER['REQUEST_METHOD'] ) && $_SERVER['REQUEST_METHOD'] === 'POST' ) {
+		$key    = preg_replace( '/\D/', '', isset( $_POST['slot'] ) ? (string) wp_unslash( $_POST['slot'] ) : '' );
+		$result = wrrapd_iv_book( $role, $id, $key );
+		if ( ! empty( $result['ok'] ) ) {
+			wp_redirect( add_query_arg( 'booked', '1', wrrapd_iv_page_url( $role, $id ) ), 303 );
+			exit;
+		}
+		$error = (string) ( $result['error'] ?? 'Something went wrong. Please try again.' );
+		$app   = wrrapd_iv_app( $role, $id );
+	}
+
+	$preselect = isset( $_GET['slot'] ) ? preg_replace( '/\D/', '', (string) wp_unslash( $_GET['slot'] ) ) : '';
+	wrrapd_iv_render_page( $app, $error, ! empty( $_GET['booked'] ), $preselect );
+	exit;
+}
+
+function wrrapd_iv_render_page( $app, $error, $just_booked, $preselect ) {
+	$logo = function_exists( 'wrrapd_wrapstars_brand_logo_url' ) ? wrrapd_wrapstars_brand_logo_url() : '';
+	$zoom = wrrapd_iv_zoom_url();
+	header( 'Content-Type: text/html; charset=utf-8' );
+	?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="robots" content="noindex,nofollow" />
+<title>Schedule your interview | Wrrapd</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,460;0,9..144,560;0,9..144,650&display=swap" rel="stylesheet" />
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f1ec;color:#0f172a;font-family:Fraunces,Georgia,"Times New Roman",serif;font-optical-sizing:auto;font-weight:460;line-height:1.5}
+.iv-top{background:#0c0638;padding:14px 20px;display:flex;align-items:center;justify-content:space-between}
+.iv-top img{height:44px;width:auto;display:block}
+.iv-top span{color:#f6b933;font-weight:650;font-size:12px;letter-spacing:.12em;text-transform:uppercase}
+.iv-wrap{max-width:760px;margin:0 auto;padding:24px 16px 48px}
+.iv-card{background:#fff;border:1px solid #e5e1d8;border-radius:16px;padding:24px 20px;box-shadow:0 10px 30px rgba(15,23,42,.06)}
+h1{font-weight:560;font-size:28px;line-height:1.2;margin:0 0 6px;color:#0c0638}
+.iv-sub{margin:0 0 18px;color:#475569}
+.iv-note{border-radius:12px;padding:14px 16px;margin:0 0 18px}
+.iv-ok{background:#ecfdf3;border:1px solid #a7f3d0}
+.iv-info{background:#f6f4ff;border:1px solid #ddd6fe}
+.iv-err{background:#fef2f2;border:1px solid #fecaca;color:#991b1b}
+.iv-when{font-size:21px;font-weight:560;color:#0c0638;margin:2px 0 10px}
+.iv-btn{display:inline-block;background:#f6b933;color:#0f0351;font-family:inherit;font-weight:650;font-size:16px;padding:12px 24px;border-radius:999px;border:0;text-decoration:none;cursor:pointer}
+.iv-btn[disabled]{opacity:.45;cursor:not-allowed}
+.iv-link{color:#0f0351;font-weight:650}
+.iv-day{border-top:1px solid #eef1f5;padding:14px 0 6px}
+.iv-day h2{font-size:17px;font-weight:560;margin:0 0 8px}
+.iv-group{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8;margin:2px 0 6px}
+.iv-slots{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.iv-slot input{position:absolute;opacity:0;pointer-events:none}
+.iv-slot span{display:inline-block;min-width:84px;text-align:center;padding:9px 10px;border-radius:10px;border:1.5px solid #e2d6b4;background:#fffaf0;color:#0f0351;font-weight:650;font-size:15px;cursor:pointer}
+.iv-slot input:checked+span{background:#f6b933;border-color:#f6b933;box-shadow:0 0 0 3px rgba(246,185,51,.35)}
+.iv-slot input:focus-visible+span{outline:2px solid #0c0638;outline-offset:2px}
+.iv-slot input:disabled+span{background:#eef0f3;border-color:#eef0f3;color:#b3bac5;text-decoration:line-through;cursor:not-allowed}
+.iv-slot.mine span{background:#0c0638;border-color:#0c0638;color:#fff;text-decoration:none}
+.iv-foot{position:sticky;bottom:0;background:#fff;padding:14px 0 4px;border-top:1px solid #eef1f5;margin-top:8px}
+.iv-local{font-size:14px;color:#475569;margin:0 0 10px;min-height:1em}
+.iv-small{font-size:13px;color:#64748b}
+</style>
+</head>
+<body>
+<div class="iv-top">
+	<?php if ( $logo !== '' ) : ?><img src="<?php echo esc_url( $logo ); ?>" alt="Wrrapd" /><?php endif; ?>
+	<span>Zoom interview</span>
+</div>
+<div class="iv-wrap"><div class="iv-card">
+	<?php
+	if ( ! $app ) {
+		echo '<h1>Schedule your interview</h1><p class="iv-sub">This scheduling link is not valid anymore. Please reply to our email and we will send you a fresh one.</p>';
+	} elseif ( $app['status'] !== 'interview' ) {
+		echo '<h1>Schedule your interview</h1>';
+		if ( in_array( $app['status'], array( 'approved', 'active' ), true ) ) {
+			echo '<p class="iv-sub">You are all set. There is nothing to schedule right now.</p>';
+		} else {
+			echo '<p class="iv-sub">Scheduling is closed for this application. Please reply to our email if you have any questions.</p>';
+		}
+	} else {
+		$slot     = $app['slot'];
+		$slot_dt  = wrrapd_iv_key_dt( $slot );
+		$locked   = $slot_dt && $slot_dt->getTimestamp() < time() + wrrapd_iv_lead_minutes() * MINUTE_IN_SECONDS;
+		$entries  = wrrapd_iv_entries();
+		$now      = time();
+		echo '<h1>Hi ' . esc_html( $app['name'] ) . ', pick your interview time</h1>';
+		echo '<p class="iv-sub">A short Zoom interview, about 30 minutes. All times are Eastern Time (ET).</p>';
+		if ( $slot_dt ) {
+			echo '<div class="iv-note ' . ( $just_booked ? 'iv-ok' : 'iv-info' ) . '">';
+			echo $just_booked ? '<strong>You are scheduled!</strong> We emailed you the details.' : 'Your interview is scheduled for';
+			echo '<p class="iv-when">' . esc_html( wrrapd_iv_label( $slot ) ) . '</p>';
+			echo '<p style="margin:0 0 10px;"><a class="iv-btn" href="' . esc_url( $zoom ) . '" target="_blank" rel="noopener">Join Zoom</a></p>';
+			echo '<p class="iv-small" style="margin:0;">Zoom link: <a class="iv-link" href="' . esc_url( $zoom ) . '" target="_blank" rel="noopener">' . esc_html( $zoom ) . '</a><br/>';
+			echo '<a class="iv-link" href="' . esc_url( wrrapd_iv_google_calendar_url( $slot ) ) . '" target="_blank" rel="noopener">Add to Google Calendar</a></p>';
+			echo '</div>';
+		}
+		if ( $error !== '' ) {
+			echo '<div class="iv-note iv-err">' . esc_html( $error ) . '</div>';
+		}
+		if ( $locked ) {
+			echo '<p class="iv-sub">Your interview is coming up soon. If you need to change it, please reply to our email.</p>';
+		} else {
+			if ( $slot_dt ) {
+				echo '<p class="iv-sub"><strong>Need a different time?</strong> Pick a new one below.</p>';
+			}
+			$action = wrrapd_iv_page_url( $app['role'], $app['id'] );
+			echo '<form method="post" action="' . esc_url( $action ) . '" id="iv-form">';
+			$any_open = false;
+			foreach ( wrrapd_iv_window( wrrapd_iv_candidate_days() ) as $date => $keys ) {
+				$day = DateTimeImmutable::createFromFormat( '!Y-m-d', $date, wrrapd_iv_tz() );
+				echo '<div class="iv-day"><h2>' . esc_html( $day->format( 'l, F j' ) ) . '</h2>';
+				foreach ( wrrapd_iv_group_keys( $keys ) as $group => $gkeys ) {
+					echo '<div class="iv-group">' . esc_html( $group ) . '</div><div class="iv-slots">';
+					foreach ( $gkeys as $key ) {
+						$dt    = wrrapd_iv_key_dt( $key );
+						$state = wrrapd_iv_slot_state( $key, $entries, $now, $app );
+						$open  = $state === 'open';
+						$any_open = $any_open || $open;
+						echo '<label class="iv-slot' . ( $state === 'mine' ? ' mine' : '' ) . '"' . ( $state === 'mine' ? ' title="Your current time"' : '' ) . '>';
+						echo '<input type="radio" name="slot" required value="' . esc_attr( $key ) . '" data-start="' . esc_attr( $dt->format( 'c' ) ) . '"'
+							. ( $open ? '' : ' disabled' ) . ( $open && $key === $preselect ? ' checked' : '' ) . ' />';
+						echo '<span>' . esc_html( $dt->format( 'g:i A' ) ) . '</span></label>';
+					}
+					echo '</div>';
+				}
+				echo '</div>';
+			}
+			if ( ! $any_open ) {
+				echo '<p class="iv-note iv-info">All times this week are taken. Please reply to our email and we will find a time with you.</p>';
+			}
+			echo '<div class="iv-foot"><p class="iv-local" id="iv-local"></p>';
+			echo '<button type="submit" class="iv-btn" id="iv-submit">Schedule my interview</button></div>';
+			echo '</form>';
+		}
+	}
+	?>
+</div></div>
+<script>
+(function(){
+	var form=document.getElementById('iv-form');if(!form)return;
+	var btn=document.getElementById('iv-submit'),hint=document.getElementById('iv-local'),tz='';
+	try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||'';}catch(e){}
+	function update(){
+		var c=form.querySelector('input[name=slot]:checked');
+		btn.disabled=!c;hint.textContent='';
+		if(c&&tz&&tz!=='America/New_York'){
+			var d=new Date(c.getAttribute('data-start'));
+			hint.textContent='That is '+d.toLocaleString([], {weekday:'long',hour:'numeric',minute:'2-digit'})+' your time.';
+		}
+	}
+	form.addEventListener('change',update);
+	form.addEventListener('submit',function(){btn.disabled=true;btn.textContent='Scheduling\u2026';});
+	update();
+	var pre=form.querySelector('input[name=slot]:checked');if(pre&&pre.scrollIntoView)pre.closest('.iv-day').scrollIntoView({block:'center'});
+})();
+</script>
+</body>
+</html>
+	<?php
 }

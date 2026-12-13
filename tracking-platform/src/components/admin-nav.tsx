@@ -32,6 +32,7 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroup[] = [
     label: "People",
     links: [
       { href: "/admin/applications", label: "Applications", match: "prefix" },
+      { href: "/admin/applications/interviews", label: "Interviews", match: "prefix" },
       { href: "/admin/wrapstars", label: "WrapStars", match: "prefix" },
       { href: "/admin/drivers", label: "JoyRiders", match: "prefix" },
       { href: "/admin/wrapriders", label: "WrapRiders", match: "prefix" },
@@ -57,6 +58,13 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroup[] = [
 
 export function isAdminNavActive(pathname: string, href: string, match: AdminNavMatch): boolean {
   if (match === "exact") return pathname === href;
+  if (href === "/admin/applications") {
+    return (
+      pathname === "/admin/applications" ||
+      (pathname.startsWith("/admin/applications/") &&
+        !pathname.startsWith("/admin/applications/interviews"))
+    );
+  }
   if (href === "/admin/orders") {
     return (
       pathname === "/admin/orders" ||

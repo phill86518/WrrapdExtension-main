@@ -70,6 +70,7 @@ type Row = {
   approvedAt?: string;
   interviewAt?: string;
   interviewSkippedAt?: string;
+  interviewSlotAt?: string;
   activatedAt?: string;
   rejectedAt?: string;
   declinedAt?: string;
@@ -150,6 +151,7 @@ export default async function AdminApplicationsPage({
           approvedAt: a.approvedAt,
           interviewAt: a.interviewAt,
           interviewSkippedAt: a.interviewSkippedAt,
+          interviewSlotAt: a.interviewSlotAt,
           activatedAt: a.activatedAt,
           rejectedAt: a.rejectedAt,
           declinedAt: a.declinedAt,
@@ -175,6 +177,7 @@ export default async function AdminApplicationsPage({
           approvedAt: a.approvedAt,
           interviewAt: a.interviewAt,
           interviewSkippedAt: a.interviewSkippedAt,
+          interviewSlotAt: a.interviewSlotAt,
           activatedAt: a.activatedAt,
           rejectedAt: a.rejectedAt,
           declinedAt: a.declinedAt,
@@ -201,6 +204,7 @@ export default async function AdminApplicationsPage({
           approvedAt: a.approvedAt,
           interviewAt: a.interviewAt,
           interviewSkippedAt: a.interviewSkippedAt,
+          interviewSlotAt: a.interviewSlotAt,
           activatedAt: a.activatedAt,
           rejectedAt: a.rejectedAt,
           declinedAt: a.declinedAt,
@@ -229,7 +233,15 @@ export default async function AdminApplicationsPage({
 
   return (
     <div className="mx-auto max-w-6xl">
-      <h1 className="text-2xl font-semibold text-slate-900">Applications</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-semibold text-slate-900">Applications</h1>
+        <Link
+          href="/admin/applications/interviews"
+          className="rounded border border-sky-300 bg-sky-50 px-3 py-2 text-sm font-medium text-sky-900 hover:bg-sky-100"
+        >
+          Interview calendar
+        </Link>
+      </div>
       <p className="mt-1 text-sm text-slate-600">
         Three separate hire tracks from apply.wrrapd.com — WrapStars (<code>/apply</code>),{" "}
         {JOYRIDER_LABEL_PLURAL} (<code>/drive/driver-apply</code>), and {WRAPRIDER_LABEL_PLURAL} (
@@ -399,6 +411,13 @@ export default async function AdminApplicationsPage({
                       <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusBadge(a.status)}`}>
                         {a.status}
                       </span>
+                      {a.status === "interview" ? (
+                        <span className="mt-1 block whitespace-nowrap text-xs text-slate-600">
+                          {a.interviewSlotAt
+                            ? `Zoom ${formatDateTimeNy(a.interviewSlotAt)}`
+                            : "Awaiting time pick"}
+                        </span>
+                      ) : null}
                     </td>
                     <td className="px-3 py-3 text-xs text-slate-600 whitespace-nowrap">
                       {formatDateTimeNy(a.submittedAt || a.createdAt) || "—"}

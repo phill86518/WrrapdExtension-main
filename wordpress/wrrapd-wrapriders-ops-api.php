@@ -90,13 +90,17 @@ function wrrapd_wrapriders_run_admin_action( $app_id, $action, $opts = array() )
 			wrrapd_wrapriders_set_meta( $app_id, 'admin_notes', $notes );
 			wrrapd_wrapriders_set_meta( $app_id, 'notes_updated_at', gmdate( 'c' ) );
 		}
-		wrrapd_wrapriders_send_email(
-			$email,
-			'WrapRider application — next step: interview',
-			"Hi {$name},\n\nThank you for applying to wrap and deliver with Wrrapd as a WrapRider. We'd like a brief conversation as the next step. We'll reach out by email or text.\n\n— Team Wrrapd\n",
-			false,
-			wrrapd_wrapriders_admin_notify_email()
-		);
+		wrrapd_iv_send_invite_email( 'wraprider', $app_id );
+		return array( 'ok' => true, 'status' => 'interview' );
+	}
+
+	if ( $action === 'resend_interview' ) {
+		$current = (string) wrrapd_wrapriders_get_meta( $app_id, 'status' );
+		if ( $current !== 'interview' ) {
+			return array( 'ok' => false, 'error' => 'The scheduling email can only be resent while the status is interview.', 'status' => $current );
+		}
+		wrrapd_iv_send_invite_email( 'wraprider', $app_id, 'resend' );
+		wrrapd_wrapriders_set_meta( $app_id, 'interview_resent_at', gmdate( 'c' ) );
 		return array( 'ok' => true, 'status' => 'interview' );
 	}
 
@@ -133,6 +137,7 @@ function wrrapd_wrapriders_run_admin_action( $app_id, $action, $opts = array() )
 	}
 
 	if ( $action === 'reject' ) {
+		wrrapd_iv_release_for_app( 'wraprider', $app_id );
 		wrrapd_wrapriders_set_meta( $app_id, 'status', 'rejected' );
 		wrrapd_wrapriders_set_meta( $app_id, 'rejected_at', gmdate( 'c' ) );
 		wrrapd_wrapriders_set_meta( $app_id, 'reject_reason', $reason );
@@ -248,6 +253,7 @@ function wrrapd_wrapriders_run_admin_action( $app_id, $action, $opts = array() )
 		return array( 'ok' => true, 'status' => 'approved', 'passwordIssued' => true, 'resent' => true );
 	}
 	if ( $action === 'reset_to_review' ) {
+		wrrapd_iv_release_for_app( 'wraprider', $app_id );
 		$result = wrrapd_wrapriders_reset_application_to_under_review( $app_id );
 		if ( empty( $result['ok'] ) ) {
 			return array( 'ok' => false, 'error' => $result['error'] ?? 'Could not reset.' );
@@ -629,6 +635,10 @@ function wrrapd_wrapriders_ops_serialize_application( $id ) {
 		'inviteExpiredAt'         => wrrapd_wrapriders_get_meta( $id, 'invite_expired_at' ),
 		'activatedAt'             => wrrapd_wrapriders_get_meta( $id, 'activated_at' ),
 		'interviewAt'             => wrrapd_wrapriders_get_meta( $id, 'interview_at' ),
+		'interviewSlotAt'         => wrrapd_wrapriders_get_meta( $id, 'interview_slot_at' ),
+		'interviewBookedAt'       => wrrapd_wrapriders_get_meta( $id, 'interview_booked_at' ),
+		'interviewResentAt'       => wrrapd_wrapriders_get_meta( $id, 'interview_resent_at' ),
+		'interviewScheduleUrl'    => function_exists( 'wrrapd_iv_page_url' ) ? wrrapd_iv_page_url( 'wraprider', $id ) : '',
 		'interviewSkipped'        => wrrapd_wrapriders_get_meta( $id, 'interview_skipped' ) === '1',
 		'interviewSkippedAt'      => wrrapd_wrapriders_get_meta( $id, 'interview_skipped_at' ),
 		'rejectedAt'              => wrrapd_wrapriders_get_meta( $id, 'rejected_at' ),

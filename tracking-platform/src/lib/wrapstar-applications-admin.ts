@@ -100,6 +100,10 @@ export type WrapstarApplication = {
   inviteExpiredAt?: string;
   activatedAt: string;
   interviewAt: string;
+  interviewSlotAt?: string;
+  interviewBookedAt?: string;
+  interviewResentAt?: string;
+  interviewScheduleUrl?: string;
   interviewSkipped?: boolean;
   interviewSkippedAt?: string;
   rejectedAt?: string;
@@ -208,6 +212,7 @@ export async function getWrapstarApplication(id: number): Promise<WrapstarApplic
 
 export type ApplicationAction =
   | "interview"
+  | "resend_interview"
   | "approve"
   | "approve_without_interview"
   | "reject"
@@ -251,4 +256,81 @@ export async function runWrapstarApplicationAction(
     application: body.application as WrapstarApplication,
     passwordIssued: result?.passwordIssued,
   };
+}
+
+export type InterviewSlotState = "open" | "booked" | "blocked" | "past";
+
+export type InterviewSlot = {
+  key: string;
+  start: string;
+  label: string;
+  state: InterviewSlotState;
+  booking?: {
+    role: "wrapstar" | "driver" | "wraprider";
+    appId: number;
+    name: string;
+    email: string;
+    bookedAt: string;
+  };
+  note?: string;
+};
+
+export type InterviewCalendarDay = {
+  date: string;
+  label: string;
+  slots: InterviewSlot[];
+};
+
+export type InterviewCalendar = {
+  timezone: string;
+  zoomUrl: string;
+  leadMinutes: number;
+  candidateDays: number;
+  days: InterviewCalendarDay[];
+  upcoming: {
+    key: string;
+    start: string;
+    role: "wrapstar" | "driver" | "wraprider";
+    appId: number;
+    name: string;
+    email: string;
+  }[];
+};
+
+export async function getInterviewCalendar(opts?: {
+  days?: number;
+  offset?: number;
+}): Promise<InterviewCalendar> {
+  const params = new URLSearchParams();
+  if (opts?.days) params.set("days", String(opts.days));
+  if (opts?.offset) params.set("offset", String(opts.offset));
+  const qs = params.toString();
+  const r = await fetch(
+    `${wpBase()}/wp-json/wrrapd/v1/interview-calendar${qs ? `?${qs}` : ""}`,
+    { headers: opsHeaders(), cache: "no-store", signal: AbortSignal.timeout(20_000) },
+  );
+  const body = await parseJson(r);
+  return body as unknown as InterviewCalendar;
+}
+
+export type InterviewCalendarAction = "block" | "unblock" | "block_day" | "unblock_day" | "cancel";
+
+export async function updateInterviewCalendar(input: {
+  action: InterviewCalendarAction;
+  key?: string;
+  date?: string;
+  note?: string;
+  notify?: boolean;
+}): Promise<Record<string, unknown>> {
+  const r = await fetch(`${wpBase()}/wp-json/wrrapd/v1/interview-calendar`, {
+    method: "POST",
+    headers: opsHeaders(),
+    body: JSON.stringify(input),
+    cache: "no-store",
+  });
+  const body = await parseJson(r);
+  if (body.ok === false) {
+    throw new Error(typeof body.error === "string" ? body.error : "Calendar update failed");
+  }
+  return body;
 }

@@ -76,6 +76,9 @@ async function actionForm(formData: FormData) {
   if (action === "interview" && st !== "under_review") {
     redirect(`/admin/applications/${id}?role=${role}&ok=already_interview`);
   }
+  if (action === "resend_interview" && st !== "interview") {
+    redirect(`/admin/applications/${id}?role=${role}&ok=not_interview`);
+  }
   if (action === "reject" && !["under_review", "interview"].includes(st)) {
     redirect(`/admin/applications/${id}?role=${role}&ok=already_rejected`);
   }
@@ -257,6 +260,9 @@ export default async function AdminApplicationDetailPage({
     submittedAt: app.submittedAt,
     createdAt: app.createdAt,
     interviewAt: app.interviewAt,
+    interviewResentAt: app.interviewResentAt,
+    interviewBookedAt: app.interviewBookedAt,
+    interviewSlotAt: app.interviewSlotAt,
     interviewSkippedAt: app.interviewSkippedAt,
     approvedAt: app.approvedAt,
     inviteSentAt: app.inviteSentAt,
@@ -308,14 +314,16 @@ export default async function AdminApplicationDetailPage({
 
       {okFlash === "interview" ? (
         <p className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
-          Zoom interview request sent to <strong>{app.email}</strong>
-          {app.interviewAt ? <> on {formatDateTimeNy(app.interviewAt)}</> : null}.
+          Zoom scheduling email sent to <strong>{app.email}</strong>
+          {app.interviewAt ? <> on {formatDateTimeNy(app.interviewAt)}</> : null}. They pick a 30-minute slot and
+          get the Zoom link as soon as they book.
         </p>
       ) : null}
 
       {app.interviewAt && !app.interviewSkipped && okFlash !== "interview" ? (
         <p className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
-          Zoom interview request was sent to <strong>{app.email}</strong> on {formatDateTimeNy(app.interviewAt)}.
+          Zoom scheduling email was sent to <strong>{app.email}</strong> on {formatDateTimeNy(app.interviewAt)}
+          {app.interviewSlotAt ? <> · interview booked for {formatDateTimeNy(app.interviewSlotAt)}</> : null}.
         </p>
       ) : null}
 
@@ -342,6 +350,14 @@ export default async function AdminApplicationDetailPage({
             ? " — welcome email resent with a new temporary password."
             : null}
           {okFlash === "save_bg_status" ? " — background-check status saved." : null}
+          {okFlash === "resend_interview"
+            ? app.interviewSlotAt
+              ? " — scheduling email resent. Their current booking stays until they pick a new time."
+              : " — scheduling email resent with the latest open times."
+            : null}
+          {okFlash === "not_interview"
+            ? " — skipped: the scheduling email can only be resent while the status is interview."
+            : null}
           {okFlash === "activate"
             ? " Onboarding site is now closed for them; they sign in only at the contractor portal."
             : null}
@@ -752,6 +768,9 @@ export default async function AdminApplicationDetailPage({
         onboardingReopenedAt={app.onboardingReopenedAt}
         gigEvidenceStatus={driverApp?.gigEvidenceStatus || wrapriderApp?.gigEvidenceStatus || ""}
         gigEvidenceNotes={driverApp?.gigEvidenceNotes || wrapriderApp?.gigEvidenceNotes || ""}
+        interviewSlotAt={app.interviewSlotAt || ""}
+        interviewResentAt={app.interviewResentAt || ""}
+        interviewScheduleUrl={app.interviewScheduleUrl || ""}
       />
     </div>
   );
