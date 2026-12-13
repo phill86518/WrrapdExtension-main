@@ -63,13 +63,37 @@ test('rejects incomplete or unmappable addresses', () => {
 
 test('shopper allowlist keeps only ZIPs within 50 miles of an active hub', () => {
     const live = require('../data/allowed-zip-codes.json');
-    const served = hubs.filterZipsWithinHubRadius(live.allowedZipCodes);
-    assert.deepEqual(served, live.allowedZipCodes);
+
+    // Temp suite starts with Jacksonville only — Nassau allowlist ZIPs must drop.
+    const jaxOnly = hubs.filterZipsWithinHubRadius(live.allowedZipCodes);
+    assert.ok(jaxOnly.length > 0);
+    assert.ok(jaxOnly.every((z) => String(z).startsWith('322')));
+    assert.ok(jaxOnly.length < live.allowedZipCodes.length);
 
     const mixed = hubs.filterZipsWithinHubRadius(['32202', '32256', '30303', '33101', '00000', '']);
     assert.deepEqual(mixed, ['32202', '32256']);
     assert.equal(hubs.zipWithinActiveHubRadius('30303'), false);
     assert.equal(hubs.HUB_SERVICE_RADIUS_MILES, 50);
+
+    // Elmont hub (live delivery-hubs.json) brings Nassau street ZIPs into range.
+    // PO-box-only allowlist ZIPs with no centroid stay filtered out.
+    hubs.upsertHub({
+        id: 'hub-11003-ny-nassau-elmont-virginia-ave',
+        name: 'NY-Nassau-Elmont',
+        kind: 'street',
+        addressLine1: '321 VIRGINIA AVE',
+        city: 'ELMONT',
+        state: 'NY',
+        postalCode: '11003',
+        active: true,
+    });
+    const served = hubs.filterZipsWithinHubRadius(live.allowedZipCodes);
+    assert.ok(served.includes('32256'));
+    assert.ok(served.includes('11003'));
+    assert.ok(served.includes('11550'));
+    assert.ok(served.every((z) => live.allowedZipCodes.includes(z)));
+    assert.equal(hubs.zipWithinActiveHubRadius('11003'), true);
+    assert.equal(hubs.zipWithinActiveHubRadius('11002'), false); // no centroid
 });
 
 test('recognizes any hub address on an order', () => {

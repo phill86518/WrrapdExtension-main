@@ -1,22 +1,20 @@
-/* Wrrapd homepage gift-wrap popup — Fraunces + logo gold / deep navy. */
+/* Wrrapd homepage holiday flyer popup. */
 
 .wrrapd-gift-popup {
 	--wgp-gold: #f6b933;
 	--wgp-navy: #0c0638;
 	--wgp-ink: #0f0351;
-	--wgp-paper: #fffaf0;
 	position: fixed;
 	inset: 0;
 	z-index: 100050;
 	display: none;
 	align-items: center;
 	justify-content: center;
-	padding: 1rem;
-	background: rgba(12, 6, 56, 0.52);
+	padding: 0.85rem;
+	background: rgba(12, 6, 56, 0.58);
 	opacity: 0;
 	transition: opacity 0.28s ease;
 	pointer-events: none;
-	font-family: Fraunces, Georgia, "Times New Roman", serif;
 }
 
 .wrrapd-gift-popup.is-open {
@@ -28,22 +26,17 @@
 .wrrapd-gift-popup__panel {
 	position: relative;
 	box-sizing: border-box;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	width: min(36rem, 92vw);
-	aspect-ratio: 16 / 9;
-	padding: 1.85rem 1.7rem 1.7rem;
-	border-radius: 1.15rem;
-	background: var(--wgp-navy);
-	color: #fff;
-	border: 1px solid rgba(246, 185, 51, 0.38);
+	width: min(26rem, 94vw);
+	max-height: min(92vh, 52rem);
+	padding: 0;
+	border-radius: 1rem;
+	background: #f7f1e6;
+	border: 1px solid rgba(246, 185, 51, 0.45);
 	box-shadow: 0 22px 56px rgba(6, 2, 24, 0.45);
 	transform: translateY(10px) scale(0.98);
 	transition: transform 0.4s cubic-bezier(0.23, 1, 0.32, 1);
-	text-align: center;
-	overflow: hidden;
+	overflow: auto;
+	-webkit-overflow-scrolling: touch;
 }
 
 .wrrapd-gift-popup.is-open .wrrapd-gift-popup__panel {
@@ -52,14 +45,14 @@
 
 .wrrapd-gift-popup__close {
 	position: absolute;
-	top: 0.7rem;
-	right: 0.7rem;
-	z-index: 2;
-	width: 2.25rem;
-	height: 2.25rem;
+	top: 0.55rem;
+	right: 0.55rem;
+	z-index: 3;
+	width: 2.35rem;
+	height: 2.35rem;
 	border: 0;
 	border-radius: 999px;
-	background: rgba(255, 255, 255, 0.1);
+	background: rgba(12, 6, 56, 0.72);
 	color: #fff;
 	font-size: 1.55rem;
 	line-height: 1;
@@ -67,6 +60,7 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
+	box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
 }
 
 .wrrapd-gift-popup__close:hover,
@@ -76,189 +70,46 @@
 	outline: none;
 }
 
-.wrrapd-gift-popup__eyebrow {
-	margin: 0 0 0.7rem;
-	font-family: inherit;
-	font-size: 0.78rem;
-	font-weight: 700;
-	letter-spacing: 0.12em;
-	text-transform: uppercase;
-	color: var(--wgp-gold);
-}
-
-.wrrapd-gift-popup__hero {
-	margin: 0 0 0.85rem;
-}
-
-.wrrapd-gift-popup__static {
-	margin: 0 0 0.55rem;
-	font-family: inherit;
-	font-weight: 560;
-	font-size: clamp(1.35rem, 3.6vw, 1.75rem);
-	line-height: 1.2;
-	color: #fff;
-	text-wrap: balance;
-}
-
-.wrrapd-gift-popup__retailer-slot {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	gap: 0.7rem;
-	min-height: 3.4rem;
-}
-
-.wrrapd-gift-popup__name {
-	display: inline-block;
-	color: #f6b933;
-	font-family: Fraunces, Georgia, "Times New Roman", serif !important;
-	font-size: clamp(2rem, 6vw, 2.85rem);
-	font-weight: 700;
-	line-height: 1;
-	letter-spacing: -0.02em;
-	white-space: nowrap;
-	transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.23, 1, 0.32, 1);
-}
-
-.wrrapd-gift-popup__name.is-exiting {
-	opacity: 0;
-	transform: translateY(-12px);
-}
-
-.wrrapd-gift-popup__name.is-entering {
-	animation: wgp-name-in 0.32s cubic-bezier(0.23, 1, 0.32, 1) forwards;
-}
-
-@keyframes wgp-name-in {
-	from {
-		opacity: 0;
-		transform: translateY(14px);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0);
-	}
-}
-
-.wrrapd-gift-popup__logo {
-	flex: 0 0 auto;
-	width: 3.15rem;
-	height: 3.15rem;
-	border-radius: 50%;
-	overflow: hidden;
-	background: #fff;
-	box-shadow: 0 0 0 3px var(--wgp-gold);
-}
-
-.wrrapd-gift-popup__logo.is-pop {
-	animation: wgp-logo-pop 0.4s cubic-bezier(0.23, 1, 0.32, 1);
-}
-
-@keyframes wgp-logo-pop {
-	0% { transform: scale(0.86); }
-	55% { transform: scale(1.06); }
-	100% { transform: scale(1); }
-}
-
-.wrrapd-gift-popup__logo img {
+.wrrapd-gift-popup__flyer-link {
 	display: block;
-	width: 100%;
-	height: 100%;
-	object-fit: cover;
-}
-
-.wrrapd-gift-popup__cta,
-.wrrapd-gift-popup__lede {
-	display: none !important;
-}
-
-.wrrapd-gift-popup__lede {
-	margin: 0 0 1.15rem;
-	font-family: inherit;
-	font-size: clamp(1.05rem, 2.6vw, 1.25rem);
-	font-weight: 560;
-	line-height: 1.3;
-	color: #fff;
-}
-
-.wrrapd-gift-popup__cta {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	min-height: 2.75rem;
-	padding: 0.7rem 1.25rem;
-	border-radius: 999px;
-	background: var(--wgp-gold);
-	color: var(--wgp-ink) !important;
-	font-family: Fraunces, Georgia, serif !important;
-	font-size: 0.98rem;
-	font-weight: 700;
-	line-height: 1.15;
+	line-height: 0;
 	text-decoration: none !important;
-	box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+	color: inherit;
 }
 
-.wrrapd-gift-popup__cta:hover,
-.wrrapd-gift-popup__cta:focus-visible {
-	filter: brightness(1.04);
-	outline: none;
-}
-
-.wrrapd-gift-popup__video {
-	position: absolute;
-	inset: 0;
-	z-index: 1;
-	border-radius: inherit;
-	overflow: hidden;
-	background: var(--wgp-navy);
-}
-
-.wrrapd-gift-popup__video[hidden] {
-	display: none !important;
-}
-
-.wrrapd-gift-popup__video video {
+.wrrapd-gift-popup__flyer {
 	display: block;
 	width: 100%;
-	height: 100%;
-	object-fit: contain;
-	object-position: center;
+	height: auto;
+	vertical-align: top;
 }
 
-.wrrapd-gift-popup.is-intro .wrrapd-gift-popup__copy,
-.wrrapd-gift-popup.is-intro .wrrapd-gift-popup__panel > :not(.wrrapd-gift-popup__close):not(.wrrapd-gift-popup__video) {
-	visibility: hidden;
-}
-
-.wrrapd-gift-popup.is-intro .wrrapd-gift-popup__close {
-	z-index: 3;
-	background: rgba(12, 6, 56, 0.45);
-}
-
-html.wrrapd-ext-installed .wrrapd-gift-popup {
-	display: none !important;
-}
+/* Holiday flyer stays visible even with the extension installed — only the X dismisses it. */
 
 @media (max-width: 560px) {
+	.wrrapd-gift-popup {
+		padding: 0.55rem;
+		align-items: flex-start;
+		padding-top: max(0.55rem, env(safe-area-inset-top));
+	}
+
 	.wrrapd-gift-popup__panel {
-		padding: 1.55rem 1.15rem 1.35rem;
+		width: min(24.5rem, 96vw);
+		max-height: min(94vh, 48rem);
+		border-radius: 0.85rem;
 	}
 
-	.wrrapd-gift-popup__name {
-		white-space: normal;
-		text-wrap: balance;
-	}
-
-	.wrrapd-gift-popup__cta {
-		width: 100%;
+	.wrrapd-gift-popup__close {
+		top: 0.4rem;
+		right: 0.4rem;
+		width: 2.15rem;
+		height: 2.15rem;
 	}
 }
 
 @media (prefers-reduced-motion: reduce) {
 	.wrrapd-gift-popup,
-	.wrrapd-gift-popup__panel,
-	.wrrapd-gift-popup__name,
-	.wrrapd-gift-popup__logo {
+	.wrrapd-gift-popup__panel {
 		animation: none !important;
 		transition: none !important;
 	}

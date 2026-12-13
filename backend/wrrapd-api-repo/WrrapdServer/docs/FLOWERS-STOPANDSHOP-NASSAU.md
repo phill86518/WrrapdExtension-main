@@ -8,6 +8,13 @@
 
 Activated giftee ZIPs in **Nassau County, NY**, and any ZIP whose closest active delivery hub is the Elmont hub. Jacksonville / Duval still uses Publix + Sam’s.
 
+## Hub radius / allowlist / CI (Dec 2026)
+
+- Public shopper ZIP list = `data/allowed-zip-codes.json` ∩ within **50 miles** of an active hub (`lib/delivery-hubs.js`).
+- Nassau needs at least one active Elmont hub (`hub-11003-ny-nassau-elmont-virginia-ave`) or those ZIPs drop from the public list.
+- PO-box-only ZIPs with **no US Census centroid** cannot pass the radius filter; they were removed from the allowlist (e.g. `11002`, `11022`, `11026`, `11027`, `11531`, `11551`, `11555`, `11571`, `11582`, `11599`, `11802`).
+- Pay-server CI: `test/delivery-hubs.test.js` seeds Elmont when asserting Nassau coverage (temp suite starts Jacksonville-only). Run: `node --test test/delivery-hubs.test.js`.
+
 ## Hard rule — never name the flower vendor to customers
 
 Shoppers must **never** see which grocery store supplies the flowers (Stop & Shop,

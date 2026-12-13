@@ -8,6 +8,13 @@ WordPress + Elementor + Hello theme content mostly lives **in the production dat
 
 ## Recent changes
 
+### 2026-12-13 — Pay-server CI (hubs) + holiday flyer popup
+
+- **CI fix (`pay-server` / `tests` workflow):** `backend/.../test/delivery-hubs.test.js` no longer assumes Jacksonville-only when the allowlist includes Nassau. Seeds Elmont, asserts jax-only drops NY ZIPs, and documents that centroid-less PO-box ZIPs stay filtered out. Unblocks `tests / pay-server` after `70a38f9` Elmont hubs.
+- **Allowlist:** removed 11 Nassau PO-box ZIPs with no Census centroid from `data/allowed-zip-codes.json` (they could never pass the 50-mile hub filter).
+- **Homepage popup:** `wrrapd-gift-wrap-popup.php` / `.css` / `.js` — holiday flyer (`wrrapd-holiday-flyer.jpg`, also on `api.wrrapd.com/img/og/`), build `2026-12-07-holiday-flyer-v3`, popup **unsuspended**. Christmas hero copy in `wrrapd-campaigns.json`. MU deploy consumer scope after push.
+- **Docs:** `WrrapdServer/docs/FLOWERS-STOPANDSHOP-NASSAU.md` hub-radius / CI note.
+
 ### 2026-11-19 — WEBSITE LATEST GOLDEN + SiteGround disk cleanup
 
 - **Golden:** `GOLDEN-VERSIONS-2026-11-19.md`, git tag `golden-website-2026-11-19`. Rule `.cursor/rules/wrrapd-latest-golden-versions.mdc` points here. Extension / admin remain `golden-*-2026-09-19`.
