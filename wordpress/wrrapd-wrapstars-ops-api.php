@@ -531,6 +531,50 @@ function wrrapd_wrapstars_ops_register_rest_routes() {
 add_action( 'rest_api_init', 'wrrapd_wrapstars_ops_register_rest_routes' );
 
 /**
+ * SiteGround's proxy cache keys on URL only (not the ops key header), so a cached ops or portal
+ * response would be served to anyone. Every private wrrapd/v1 route must be no-store.
+ *
+ * @param WP_HTTP_Response $response
+ * @param WP_REST_Server   $server
+ * @param WP_REST_Request  $request
+ */
+function wrrapd_ops_rest_no_store( $response, $server, $request ) {
+	$route = (string) $request->get_route();
+	if (
+		$response instanceof WP_HTTP_Response
+		&& preg_match( '#^/wrrapd/v1/(applications|driver-applications|wraprider-applications|interview-calendar|portal-)#', $route )
+	) {
+		$response->header( 'Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0, private' );
+		$response->header( 'Pragma', 'no-cache' );
+		$response->header( 'Expires', 'Wed, 11 Jan 1984 05:00:00 GMT' );
+	}
+	return $response;
+}
+add_filter( 'rest_post_dispatch', 'wrrapd_ops_rest_no_store', 10, 3 );
+
+/** Drops ops/portal JSON that the proxy cached before the no-store headers existed. Runs once per site. */
+function wrrapd_ops_purge_cached_private_json() {
+	$host = strtolower( (string) ( $_SERVER['HTTP_HOST'] ?? '' ) );
+	if ( strpos( $host, 'apply.' ) !== 0 || get_option( 'wrrapd_ops_cache_purged' ) === '2026-12-13' ) {
+		return;
+	}
+	$done = array();
+	if ( function_exists( 'sg_cachepress_purge_everything' ) ) {
+		sg_cachepress_purge_everything();
+		$done[] = 'sg_cachepress_purge_everything';
+	} elseif ( function_exists( 'sg_cachepress_purge_cache' ) ) {
+		sg_cachepress_purge_cache();
+		$done[] = 'sg_cachepress_purge_cache';
+	}
+	if ( ! $done ) {
+		return;
+	}
+	update_option( 'wrrapd_ops_cache_purged', '2026-12-13', false );
+	update_option( 'wrrapd_ops_cache_purged_via', implode( ',', $done ) . ' @ ' . gmdate( 'c' ), false );
+}
+add_action( 'init', 'wrrapd_ops_purge_cached_private_json', 99 );
+
+/**
  * Resolve the WordPress user + active application for a portal self-service call.
  *
  * @param WP_REST_Request $request Request.
