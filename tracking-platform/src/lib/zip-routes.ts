@@ -17,11 +17,19 @@ export type ZipRoute = {
   /** Deliverer for bulky packages (e.g. when the regular deliverer travels by subway). */
   bulkyDelivererEmail?: string;
   notes?: string;
+  /** auto = filled by Auto-allocate and refreshed on the next run; manual = admin override, never touched by auto. */
+  source?: "auto" | "manual";
   updatedAt: string;
   updatedBy?: string;
 };
 
-export type ZipRouteTable = { routes: ZipRoute[]; updatedAt?: string; updatedBy?: string };
+export type ZipRouteTable = {
+  routes: ZipRoute[];
+  /** Hub id → email of the person who collects retailer packages there. */
+  hubPickups: Record<string, string>;
+  updatedAt?: string;
+  updatedBy?: string;
+};
 
 /** Longest side over this, or L+W+H over BULKY_SUM_IN, counts as bulky. */
 export const BULKY_LONGEST_IN = 20;
@@ -52,6 +60,7 @@ function cleanRoute(raw: Partial<ZipRoute>): ZipRoute | null {
     delivererEmail,
     ...(bulky && bulky !== delivererEmail ? { bulkyDelivererEmail: bulky } : {}),
     ...(raw.notes ? { notes: String(raw.notes).slice(0, 200) } : {}),
+    source: raw.source === "auto" ? "auto" : "manual",
     updatedAt: raw.updatedAt || new Date().toISOString(),
     ...(raw.updatedBy ? { updatedBy: raw.updatedBy } : {}),
   };
@@ -59,14 +68,69 @@ function cleanRoute(raw: Partial<ZipRoute>): ZipRoute | null {
 
 export async function readZipRoutes(): Promise<ZipRouteTable> {
   const ref = routesRef();
-  if (!ref) return { routes: [] };
+  if (!ref) return { routes: [], hubPickups: {} };
   const snap = await ref.get();
   const raw = (snap.data() || {}) as Partial<ZipRouteTable>;
   const routes = (Array.isArray(raw.routes) ? raw.routes : [])
     .map((r) => cleanRoute(r))
     .filter((r): r is ZipRoute => !!r)
     .sort((a, b) => a.zip.localeCompare(b.zip));
-  return { routes, updatedAt: raw.updatedAt, updatedBy: raw.updatedBy };
+  const hubPickups: Record<string, string> = {};
+  for (const [hubId, email] of Object.entries(raw.hubPickups || {})) {
+    const e = normalizeEmail(String(email || ""));
+    if (hubId && e) hubPickups[hubId] = e;
+  }
+  return { routes, hubPickups, updatedAt: raw.updatedAt, updatedBy: raw.updatedBy };
+}
+
+async function writeTable(table: ZipRouteTable, by: string): Promise<void> {
+  const ref = routesRef();
+  if (!ref) throw new Error("Storage is not configured");
+  await ref.set({
+    routes: table.routes,
+    hubPickups: table.hubPickups,
+    updatedAt: new Date().toISOString(),
+    updatedBy: by,
+  });
+}
+
+/** Set or clear who collects packages at a hub. */
+export async function saveHubPickup(hubId: string, email: string, by: string): Promise<void> {
+  const cur = await readZipRoutes();
+  const e = normalizeEmail(email);
+  const hubPickups = { ...cur.hubPickups };
+  if (e) hubPickups[hubId] = e;
+  else delete hubPickups[hubId];
+  await writeTable({ ...cur, hubPickups }, by);
+}
+
+/**
+ * Auto-allocate result: replaces every auto route and fills empty hub pickups.
+ * Manual routes and manually set pickups are never changed.
+ */
+export async function applyAutoAllocation(
+  autoRoutes: Array<Pick<ZipRoute, "zip" | "wrapperEmail" | "delivererEmail" | "bulkyDelivererEmail">>,
+  pickups: Record<string, string>,
+  by: string,
+): Promise<{ routes: number; pickups: number }> {
+  const cur = await readZipRoutes();
+  const now = new Date().toISOString();
+  const manual = cur.routes.filter((r) => r.source !== "auto");
+  const manualZips = new Set(manual.map((r) => r.zip));
+  const autos = autoRoutes
+    .filter((r) => !manualZips.has(normalizeRouteZip(r.zip)))
+    .map((r) => cleanRoute({ ...r, source: "auto", updatedAt: now, updatedBy: by }))
+    .filter((r): r is ZipRoute => !!r);
+  const hubPickups = { ...cur.hubPickups };
+  let filled = 0;
+  for (const [hubId, email] of Object.entries(pickups)) {
+    if (!hubPickups[hubId] && normalizeEmail(email)) {
+      hubPickups[hubId] = normalizeEmail(email);
+      filled += 1;
+    }
+  }
+  await writeTable({ ...cur, routes: [...manual, ...autos], hubPickups }, by);
+  return { routes: autos.length, pickups: filled };
 }
 
 /** Upsert one assignment for many ZIPs at once. */
@@ -75,29 +139,24 @@ export async function saveZipRoutes(
   people: { wrapperEmail: string; delivererEmail?: string; bulkyDelivererEmail?: string; notes?: string },
   by: string,
 ): Promise<{ saved: string[] }> {
-  const ref = routesRef();
-  if (!ref) throw new Error("Storage is not configured");
   const now = new Date().toISOString();
   const cur = await readZipRoutes();
   const byZip = new Map(cur.routes.map((r) => [r.zip, r]));
   const saved: string[] = [];
   for (const z of zips) {
-    const route = cleanRoute({ zip: z, ...people, updatedAt: now, updatedBy: by });
+    const route = cleanRoute({ zip: z, ...people, source: "manual", updatedAt: now, updatedBy: by });
     if (!route) continue;
     byZip.set(route.zip, route);
     saved.push(route.zip);
   }
-  await ref.set({ routes: [...byZip.values()], updatedAt: now, updatedBy: by });
+  await writeTable({ ...cur, routes: [...byZip.values()] }, by);
   return { saved };
 }
 
 export async function removeZipRoutes(zips: string[], by: string): Promise<void> {
-  const ref = routesRef();
-  if (!ref) throw new Error("Storage is not configured");
   const drop = new Set(zips.map(normalizeRouteZip));
   const cur = await readZipRoutes();
-  const now = new Date().toISOString();
-  await ref.set({ routes: cur.routes.filter((r) => !drop.has(r.zip)), updatedAt: now, updatedBy: by });
+  await writeTable({ ...cur, routes: cur.routes.filter((r) => !drop.has(r.zip)) }, by);
 }
 
 function lineIsBulky(line: Pick<OrderLineItem, "packageDimensions" | "productDimensions" | "giftBoxSize">): boolean {
