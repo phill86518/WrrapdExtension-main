@@ -51,6 +51,12 @@ export const METROS: Metro[] = [
     zipPrefixes: ["313", "314", "315"],
     driverUnlockMinWrapOnlyCount: DEFAULT_DRIVER_UNLOCK_MIN_WRAP_ONLY,
   },
+  {
+    id: "new_york",
+    name: "New York City & Long Island",
+    zipPrefixes: ["100", "101", "102", "103", "104", "110", "111", "112", "113", "114", "115", "116", "117", "118"],
+    driverUnlockMinWrapOnlyCount: DEFAULT_DRIVER_UNLOCK_MIN_WRAP_ONLY,
+  },
 ];
 
 const BY_ID = Object.fromEntries(METROS.map((m) => [m.id, m])) as Record<MetroId, Metro>;

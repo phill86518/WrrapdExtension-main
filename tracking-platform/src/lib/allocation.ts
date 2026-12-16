@@ -5,6 +5,14 @@ import { wrrapdScheduledInstantIsoForUi } from "./order-schedule-display";
 import { getWrapstarProfile } from "./wrapstar-profiles";
 import { approxCoordsForZip, haversineKm, normalizeZip } from "./zip-centroids-jax";
 import { distanceBetweenZipsMiles } from "./zip-centroids-us";
+import {
+  findCourierRow,
+  findWrapperRow,
+  normalizeEmail,
+  readZipRoutes,
+  routeDelivererEmail,
+  type ZipRoute,
+} from "./zip-routes";
 
 /** Giftee ZIP must be within this radius of the WrapStar home ZIP (or listed service ZIP). */
 export const ALLOCATION_RADIUS_MILES = 15;
@@ -182,6 +190,13 @@ export async function computeAssignmentsForOrders(
   }
   if (approved.length === 0) return result;
 
+  const routeByZip = new Map<string, ZipRoute>();
+  try {
+    for (const r of (await readZipRoutes()).routes) routeByZip.set(r.zip, r);
+  } catch (e) {
+    console.error("[allocation] ZIP routes unavailable", e);
+  }
+
   const schedulable = input.orders.filter((o) => {
     const st = o.status;
     return st === "pending" || st === "scheduled" || st === "assigned";
@@ -236,6 +251,33 @@ export async function computeAssignmentsForOrders(
           result.set(o.id, await finalize(o, ws, 0));
         }
       }
+      continue;
+    }
+
+    const route = routeByZip.get(normalizeZip(o.postalCode));
+    const routedWrapper = route ? findWrapperRow(route.wrapperEmail, approved) : undefined;
+    if (route && routedWrapper) {
+      const delivererEmail = routeDelivererEmail(route, o);
+      const courier = deliveryDrivers.length ? findCourierRow(delivererEmail, deliveryDrivers) : undefined;
+      const selfDelivers = normalizeEmail(delivererEmail) === normalizeEmail(routedWrapper.email);
+      result.set(o.id, {
+        wrapstarId: routedWrapper.id,
+        wrapstarName: routedWrapper.name,
+        driverId: routedWrapper.id,
+        driverName: routedWrapper.name,
+        distanceKm: 0,
+        distanceMiles: 0,
+        ...(selfDelivers
+          ? { fulfillmentMode: "self_delivery" as const }
+          : courier
+            ? {
+                fulfillmentMode: "driver_final_mile" as const,
+                courierDriverId: courier.id,
+                courierDriverName: courier.name,
+              }
+            : { fulfillmentMode: "driver_final_mile" as const }),
+      });
+      bumpLoad(routedWrapper.id, formatDateKeyNy(wrrapdScheduledInstantIsoForUi(o)));
       continue;
     }
 

@@ -51,6 +51,7 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroup[] = [
     links: [
       { href: "/admin/pricing", label: "Checkout pricing", match: "prefix" },
       { href: "/admin/zip-codes", label: "Allowed ZIP codes", match: "prefix" },
+      { href: "/admin/zip-routing", label: "Delivery routing", match: "prefix" },
       { href: "/admin/printer-coverage", label: "Custom-design coverage", match: "prefix" },
     ],
   },

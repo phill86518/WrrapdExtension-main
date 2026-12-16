@@ -327,7 +327,8 @@ export type MetroId =
   | "miami"
   | "fort_lauderdale"
   | "atlanta"
-  | "savannah";
+  | "savannah"
+  | "new_york";
 
 export type Metro = {
   id: MetroId;
