@@ -75,12 +75,14 @@ function setsEqual(a: Set<string>, b: Set<string>): boolean {
 
 export function ZipAllowlistMap({
   allowed,
+  hubs,
   onClose,
   onSave,
 }: {
   allowed: string[];
+  hubs: { id: string; name: string; addressLine1: string; city: string; state: string; postalCode: string }[];
   onClose: () => void;
-  onSave: (zips: string[]) => Promise<PayloadResult>;
+  onSave: (zips: string[], hubId: string | null) => Promise<PayloadResult>;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
@@ -92,6 +94,8 @@ export function ZipAllowlistMap({
 
   const [mounted, setMounted] = useState(false);
   const [count, setCount] = useState(allowed.length);
+  const [opened, setOpened] = useState(0);
+  const [shipHubId, setShipHubId] = useState(hubs.length === 1 ? hubs[0].id : "");
   const [dirty, setDirty] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -217,6 +221,9 @@ export function ZipAllowlistMap({
       else selected.add(zip);
       map.setFeatureState({ source: "zcta", id: zip }, { selected: selected.has(zip) });
       setCount(selected.size);
+      let openedNow = 0;
+      for (const zip of selected) if (!baselineRef.current.has(zip)) openedNow += 1;
+      setOpened(openedNow);
       setDirty(!setsEqual(selected, baselineRef.current));
       setSaveError(null);
       showTip(event.point, (hit?.properties || {}) as ZipProps, selected.has(zip));
@@ -366,7 +373,7 @@ export function ZipAllowlistMap({
     setSaveError(null);
     try {
       const zips = [...selectedRef.current].sort();
-      const result = await onSave(zips);
+      const result = await onSave(zips, shipHubId || null);
       if (!result.ok) {
         setSaveError(result.error);
         setSaving(false);
@@ -421,9 +428,25 @@ export function ZipAllowlistMap({
         >
           Whole U.S.
         </button>
+        <label className="flex shrink-0 items-center gap-2 text-xs font-medium text-slate-700">
+          New ZIPs ship to
+          <select
+            value={shipHubId}
+            onChange={(event) => setShipHubId(event.target.value)}
+            aria-label="Hub for newly opened ZIP codes"
+            className="max-w-[16rem] rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm"
+          >
+            <option value="">Choose a hub</option>
+            {hubs.map((hub) => (
+              <option key={hub.id} value={hub.id}>
+                {hub.name} · {hub.addressLine1}, {hub.postalCode}
+              </option>
+            ))}
+          </select>
+        </label>
         <button
           type="button"
-          disabled={!dirty || saving || loading}
+          disabled={!dirty || saving || loading || (opened > 0 && !shipHubId)}
           onClick={() => void save()}
           className="shrink-0 rounded-lg bg-[#f6b933] px-3 py-2 text-sm font-semibold text-[#0f0351] hover:bg-[#e3a820] disabled:opacity-50"
         >
@@ -437,6 +460,11 @@ export function ZipAllowlistMap({
           Close
         </button>
       </header>
+      {opened > 0 && !shipHubId ? (
+        <p className="bg-amber-50 px-4 py-2 text-sm text-amber-950">
+          Choose the hub the {opened.toLocaleString()} newly opened ZIP {opened === 1 ? "code ships" : "codes ship"} to, then save.
+        </p>
+      ) : null}
       {findNote ? <p className="bg-amber-50 px-4 py-2 text-sm text-amber-950">{findNote}</p> : null}
       {saveError ? <p className="bg-red-50 px-4 py-2 text-sm text-red-800">{saveError}</p> : null}
       {unmapped > 0 ? (

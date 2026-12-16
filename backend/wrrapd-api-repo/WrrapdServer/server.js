@@ -853,6 +853,39 @@ app.post('/api/admin/delivery-hubs/default', express.json(), (req, res) => {
     }
 });
 
+/** Admin: pin giftee ZIPs to one hub. mode "add" keeps the hub's other pins. */
+app.post('/api/admin/delivery-hubs/assign-zips', express.json({ limit: '1mb' }), (req, res) => {
+    if (!req.isApiDomain) {
+        return res.status(403).json({ error: 'Forbidden' });
+    }
+    if (!requireWrrapdAdminKey(req, res)) return;
+    try {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const raw = body.zipCodes || body.zips || body.allowedZipCodes || [];
+        const mode = body.mode === 'add' ? 'add' : 'replace';
+        const { assigned } = deliveryHubs.assignZips(body.id || body.hubId, raw, { mode });
+        res.status(200).json({ ok: true, assigned, count: assigned.length, report: deliveryHubReport() });
+    } catch (e) {
+        res.status(400).json({ error: e && e.message ? e.message : 'Failed to assign ZIP codes' });
+    }
+});
+
+/** Admin: drop hub pins for giftee ZIPs that were closed. */
+app.post('/api/admin/delivery-hubs/clear-zips', express.json({ limit: '1mb' }), (req, res) => {
+    if (!req.isApiDomain) {
+        return res.status(403).json({ error: 'Forbidden' });
+    }
+    if (!requireWrrapdAdminKey(req, res)) return;
+    try {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const raw = body.zipCodes || body.zips || [];
+        deliveryHubs.clearZipAssignments(raw);
+        res.status(200).json({ ok: true, report: deliveryHubReport() });
+    } catch (e) {
+        res.status(400).json({ error: e && e.message ? e.message : 'Failed to clear ZIP assignments' });
+    }
+});
+
 /** Admin: which hub serves a giftee ZIP, and how far every hub is. */
 app.get('/api/admin/delivery-hubs/check', (req, res) => {
     if (!req.isApiDomain) {

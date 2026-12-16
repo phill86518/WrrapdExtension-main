@@ -2,9 +2,10 @@
  * Wrrapd delivery hubs — the ship-to address retailers send wrapped items to.
  *
  * A hub is usually a PO Box or a USPS Premium PO Box with street addressing
- * (e.g. "150 BUSCH DR #26067"). Each giftee ZIP is served by the ACTIVE hub whose
- * ZIP centroid is closest (great-circle miles). If the giftee ZIP has no known
- * centroid, the default hub is used.
+ * (e.g. "150 BUSCH DR #26067"). A giftee ZIP assigned to a hub in zipAssignments
+ * always uses that hub while it is active. Every other giftee ZIP is served by
+ * the ACTIVE hub whose ZIP centroid is closest (great-circle miles). If the
+ * giftee ZIP has no known centroid, the default hub is used.
  *
  * Stored in data/delivery-hubs.json — edited from Command Center → Allowed ZIP codes →
  * Delivery hubs. The extension asks GET /api/delivery-hub?postalCode= after the shopper
@@ -129,6 +130,17 @@ function normalizeHub(raw) {
   };
 }
 
+function normalizeAssignments(raw, hubIds) {
+  const out = {};
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  for (const [zip, hubId] of Object.entries(src)) {
+    const z = normZip(zip);
+    const id = clean(hubId, 60);
+    if (z.length === 5 && hubIds.has(id)) out[z] = id;
+  }
+  return out;
+}
+
 function normalizePayload(parsed) {
   const seen = new Set();
   const hubs = [];
@@ -149,6 +161,7 @@ function normalizePayload(parsed) {
   return {
     defaultHubId,
     updatedAt: typeof (parsed && parsed.updatedAt) === 'string' ? parsed.updatedAt : null,
+    zipAssignments: normalizeAssignments(parsed && parsed.zipAssignments, seen),
     hubs,
   };
 }
@@ -215,13 +228,30 @@ function publicHub(h) {
   };
 }
 
+function assignedActiveHub(postalCode) {
+  const zip = normZip(postalCode);
+  if (zip.length !== 5) return null;
+  const id = loadHubs().zipAssignments[zip];
+  if (!id) return null;
+  return activeHubs().find((h) => h.id === id) || null;
+}
+
 /**
- * Closest active hub to the giftee ZIP.
- * @returns {{ hub: object, distanceMiles: number|null, matched: 'nearest'|'default' }}
+ * Hub for a giftee ZIP. An explicit assignment wins. Otherwise the closest active hub.
+ * @returns {{ hub: object, distanceMiles: number|null, matched: 'assigned'|'nearest'|'default' }}
  */
 function nearestHub(postalCode) {
   const zip = normZip(postalCode);
   const fallback = defaultHub();
+  const assigned = assignedActiveHub(zip);
+  if (assigned) {
+    const d = zipCentroids.distanceBetweenZipsMiles(zip, assigned.postalCode);
+    return {
+      hub: assigned,
+      distanceMiles: d == null ? null : Math.round(d * 10) / 10,
+      matched: 'assigned',
+    };
+  }
   const origin = zip.length === 5 ? zipCentroids.coordsForZip(zip) : null;
   if (!origin) return { hub: fallback, distanceMiles: null, matched: 'default' };
   let best = null;
@@ -354,6 +384,51 @@ function setDefaultHub(id) {
   return savePayload({ ...cur, defaultHubId: key });
 }
 
+/**
+ * Pin giftee ZIPs to one hub. mode "add" keeps this hub's other pins.
+ * mode "replace" (default) makes the list exactly these ZIPs.
+ * A ZIP named here is taken off every other hub.
+ */
+function assignZips(hubId, zipList, options) {
+  const cur = loadHubs({ force: true });
+  const id = clean(hubId, 60);
+  if (!cur.hubs.some((h) => h.id === id)) throw new Error('Hub not found.');
+  const replace = !options || options.mode !== 'add';
+  const wanted = new Set();
+  for (const raw of Array.isArray(zipList) ? zipList : []) {
+    const z = normZip(raw);
+    if (z.length === 5) wanted.add(z);
+  }
+  const zipAssignments = {};
+  for (const [zip, owner] of Object.entries(cur.zipAssignments || {})) {
+    if (replace && owner === id) continue;
+    zipAssignments[zip] = owner;
+  }
+  for (const zip of wanted) zipAssignments[zip] = id;
+  const saved = savePayload({ ...cur, zipAssignments });
+  const assigned = Object.entries(saved.zipAssignments)
+    .filter(([, owner]) => owner === id)
+    .map(([zip]) => zip)
+    .sort();
+  return { saved, assigned };
+}
+
+/** Drop pins for giftee ZIPs that are no longer open for delivery. */
+function clearZipAssignments(zipList) {
+  const cur = loadHubs({ force: true });
+  const drop = new Set();
+  for (const raw of Array.isArray(zipList) ? zipList : []) {
+    const z = normZip(raw);
+    if (z.length === 5) drop.add(z);
+  }
+  const zipAssignments = {};
+  for (const [zip, owner] of Object.entries(cur.zipAssignments || {})) {
+    if (!drop.has(zip)) zipAssignments[zip] = owner;
+  }
+  const saved = savePayload({ ...cur, zipAssignments });
+  return { saved, cleared: drop.size };
+}
+
 /** Admin check: which hub serves this giftee ZIP, plus distance to every hub. */
 function checkZip(postalCode) {
   const zip = normZip(postalCode);
@@ -380,11 +455,17 @@ function checkZip(postalCode) {
 function getAdminReport(allowedZipCodes = []) {
   const data = loadHubs();
   const served = new Map(data.hubs.map((h) => [h.id, 0]));
+  const servedZips = new Map(data.hubs.map((h) => [h.id, []]));
   const farthest = new Map();
+  const assignedByHub = new Map(data.hubs.map((h) => [h.id, []]));
+  for (const [zip, hubId] of Object.entries(data.zipAssignments || {})) {
+    if (assignedByHub.has(hubId)) assignedByHub.get(hubId).push(zip);
+  }
   for (const z of allowedZipCodes) {
     if (!zipWithinActiveHubRadius(z)) continue;
     const pick = nearestHub(z);
     served.set(pick.hub.id, (served.get(pick.hub.id) || 0) + 1);
+    if (servedZips.has(pick.hub.id)) servedZips.get(pick.hub.id).push(normZip(z));
     if (pick.distanceMiles != null && (farthest.get(pick.hub.id) || 0) < pick.distanceMiles) {
       farthest.set(pick.hub.id, pick.distanceMiles);
     }
@@ -400,6 +481,8 @@ function getAdminReport(allowedZipCodes = []) {
       shipLines: shipLinesFor(h),
       geo: zipCounty.lookupZip(h.postalCode),
       knownCentroid: !!zipCentroids.coordsForZip(h.postalCode),
+      assignedZips: (assignedByHub.get(h.id) || []).sort(),
+      servedZips: h.active ? (servedZips.get(h.id) || []).sort() : [],
       servedAllowedZipCount: h.active ? served.get(h.id) || 0 : 0,
       farthestServedMiles: h.active ? farthest.get(h.id) || 0 : 0,
     })),
@@ -426,6 +509,8 @@ module.exports = {
   removeHub,
   setHubActive,
   setDefaultHub,
+  assignZips,
+  clearZipAssignments,
   checkZip,
   getAdminReport,
 };

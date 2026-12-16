@@ -13,7 +13,9 @@ import {
   type AllowedZipCodesPayload,
 } from "@/lib/wrrapd-zip-codes-admin";
 import {
+  assignDeliveryHubZips,
   checkDeliveryHubZip,
+  clearDeliveryHubZips,
   fetchDeliveryHubReport,
   removeDeliveryHub,
   setDefaultDeliveryHub,
@@ -152,6 +154,16 @@ async function setDefaultHubAction(id: string) {
   return hubAction(() => setDefaultDeliveryHub(id), "Failed to set default hub");
 }
 
+async function assignHubZipsAction(id: string, zipCodes: string[], mode: "add" | "replace" = "replace") {
+  "use server";
+  return hubAction(() => assignDeliveryHubZips(id, zipCodes, mode), "Failed to assign ZIP codes");
+}
+
+async function clearHubZipsAction(zipCodes: string[]) {
+  "use server";
+  return hubAction(() => clearDeliveryHubZips(zipCodes), "Failed to clear ZIP assignments");
+}
+
 async function checkHubAction(zip: string) {
   "use server";
   const session = await getSession();
@@ -190,9 +202,8 @@ export default async function AdminZipCodesPage() {
       <WrrapdLogo className="mt-2 h-10 w-auto max-w-[180px] object-contain object-left" />
       <h1 className="mt-2 text-3xl font-semibold">Allowed ZIP codes</h1>
       <p className="mt-1 text-sm text-slate-600">
-        Manage which giftee ZIP codes can receive gift wrapping. Checkout uses this allowlist before
-        showing pricing. <strong>Open Map</strong> to click ZIP codes on or off across the country,
-        including Alaska and Hawaii. For now the allowlist is strictly Duval County / Jacksonville.
+        Add a delivery hub first. Then open giftee ZIP codes and choose which hub retailers ship those
+        gifts to. <strong>View ZIPs</strong> on a hub lists every giftee ZIP that currently ships there.
       </p>
 
       {loadError && (
@@ -203,20 +214,8 @@ export default async function AdminZipCodesPage() {
         </p>
       )}
 
-      {initial ? (
-        <AdminZipCodesEditor
-          initial={initial}
-          onAdd={addAction}
-          onRemove={removeAction}
-          onReplace={replaceAction}
-          onCheck={checkAction}
-          onSeedFlGa={seedFlGaAction}
-          onSeedLaunchMetros={seedLaunchMetrosAction}
-        />
-      ) : null}
-
       {hubError ? (
-        <p className="mt-10 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+        <p className="mt-6 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
           Could not load delivery hubs: {hubError}
         </p>
       ) : null}
@@ -227,7 +226,30 @@ export default async function AdminZipCodesPage() {
           onRemove={removeHubAction}
           onSetActive={setHubActiveAction}
           onSetDefault={setDefaultHubAction}
+          onAssignZips={assignHubZipsAction}
           onCheck={checkHubAction}
+        />
+      ) : null}
+
+      {initial ? (
+        <AdminZipCodesEditor
+          initial={initial}
+          hubs={(hubReport?.hubs || []).filter((h) => h.active).map((h) => ({
+            id: h.id,
+            name: h.name,
+            addressLine1: h.addressLine1,
+            city: h.city,
+            state: h.state,
+            postalCode: h.postalCode,
+          }))}
+          onAdd={addAction}
+          onRemove={removeAction}
+          onReplace={replaceAction}
+          onAssignZips={assignHubZipsAction}
+          onClearZips={clearHubZipsAction}
+          onCheck={checkAction}
+          onSeedFlGa={seedFlGaAction}
+          onSeedLaunchMetros={seedLaunchMetrosAction}
         />
       ) : null}
     </div>

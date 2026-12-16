@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import type {
   DeliveryHubCheck,
   DeliveryHubInput,
@@ -53,6 +53,7 @@ export function AdminDeliveryHubs({
   onRemove,
   onSetActive,
   onSetDefault,
+  onAssignZips,
   onCheck,
 }: {
   initial: DeliveryHubReport;
@@ -60,12 +61,18 @@ export function AdminDeliveryHubs({
   onRemove: (id: string) => Promise<ReportResult>;
   onSetActive: (id: string, active: boolean) => Promise<ReportResult>;
   onSetDefault: (id: string) => Promise<ReportResult>;
+  onAssignZips: (id: string, zipCodes: string[], mode?: "add" | "replace") => Promise<ReportResult>;
   onCheck: (zip: string) => Promise<CheckResult>;
 }) {
   const [report, setReport] = useState(initial);
   const [form, setForm] = useState<DeliveryHubInput>(EMPTY_FORM);
   const [checkZip, setCheckZip] = useState("");
   const [checkResult, setCheckResult] = useState<DeliveryHubCheck | null>(null);
+  const [assignHubId, setAssignHubId] = useState<string | null>(null);
+  const [assignText, setAssignText] = useState("");
+  const [viewHubId, setViewHubId] = useState<string | null>(null);
+  const editRef = useRef<HTMLFormElement>(null);
+  const assignRef = useRef<HTMLFormElement>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -100,10 +107,11 @@ export function AdminDeliveryHubs({
         <div>
           <h2 className="text-xl font-semibold">Delivery hubs</h2>
           <p className="mt-1 max-w-3xl text-sm text-slate-600">
-            Retailers ship wrapped-gift orders to a hub. Each giftee ZIP goes to the{" "}
-            <strong>closest active hub</strong> (straight-line miles between ZIP centers). The extension asks
-            for the hub as soon as the shopper submits the giftee ZIP in the gift modal. ZIPs with no known
-            location use the <strong>default</strong> hub.
+            Retailers ship wrapped-gift orders to a hub. Assign giftee ZIP codes to a hub when you want
+            that address used for those ZIPs. Every other allowed ZIP goes to the{" "}
+            <strong>closest active hub</strong>. The extension asks for the hub as soon as the shopper
+            submits the giftee ZIP in the gift modal. ZIPs with no known location use the{" "}
+            <strong>default</strong> hub.
           </p>
         </div>
         <div className="grid grid-cols-2 gap-6 text-right">
@@ -159,6 +167,11 @@ export function AdminDeliveryHubs({
                 </td>
                 <td className="py-3 pr-4 text-xs">{report.kinds[h.kind] || h.kind}</td>
                 <td className="py-3 pr-4 text-xs">
+                  {(h.assignedZips || []).length ? (
+                    <span className="block font-medium text-[#0c0638]">
+                      {(h.assignedZips || []).length.toLocaleString()} assigned
+                    </span>
+                  ) : null}
                   {h.active ? (
                     <>
                       {h.servedAllowedZipCount.toLocaleString()} allowed ZIPs
@@ -189,12 +202,39 @@ export function AdminDeliveryHubs({
                       className={btnCls}
                       disabled={pending}
                       onClick={() => {
-                        setForm(formFromHub(h));
+                        setViewHubId((current) => (current === h.id ? null : h.id));
                         setMessage(null);
                         setError(null);
                       }}
                     >
-                      Edit
+                      {viewHubId === h.id ? "Hide ZIPs" : "View ZIPs"}
+                    </button>
+                    <button
+                      type="button"
+                      className={btnCls}
+                      disabled={pending}
+                      onClick={() => {
+                        setAssignHubId(h.id);
+                        setAssignText((h.assignedZips || []).join("\n"));
+                        setMessage(null);
+                        setError(null);
+                        window.setTimeout(() => assignRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+                      }}
+                    >
+                      Pin ZIPs
+                    </button>
+                    <button
+                      type="button"
+                      className={btnCls}
+                      disabled={pending}
+                      onClick={() => {
+                        setForm(formFromHub(h));
+                        setMessage(null);
+                        setError(null);
+                        window.setTimeout(() => editRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+                      }}
+                    >
+                      Edit address
                     </button>
                     <button
                       type="button"
@@ -242,13 +282,95 @@ export function AdminDeliveryHubs({
                   </div>
                 </td>
               </tr>
-            ))}
+            )).flatMap((row, index) => {
+              const h = report.hubs[index];
+              if (!h || viewHubId !== h.id) return [row];
+              const zips = h.servedZips || [];
+              return [
+                row,
+                <tr key={`${h.id}-zips`} className="border-b border-slate-100 bg-slate-50">
+                  <td colSpan={6} className="px-3 py-3">
+                    <p className="text-sm font-medium text-slate-900">
+                      Retailers ship gifts for these giftee ZIP codes to {h.name}
+                      {h.addressLine1 ? ` (${h.addressLine1})` : ""}.
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {zips.length
+                        ? `${zips.length.toLocaleString()} ZIP codes. Pinned ZIP codes stay on this hub when another hub is the same distance away.`
+                        : "No giftee ZIP codes ship to this hub yet. Open ZIP codes below and choose this hub."}
+                    </p>
+                    {zips.length ? (
+                      <div className="mt-2 max-h-36 overflow-auto rounded border border-slate-200 bg-white p-2 font-mono text-xs leading-6 text-slate-800">
+                        {zips.join(", ")}
+                      </div>
+                    ) : null}
+                  </td>
+                </tr>,
+              ];
+            })}
           </tbody>
         </table>
       </div>
 
+      {assignHubId ? (
+        <form
+          ref={assignRef}
+          className="mt-4 rounded-lg border border-slate-200 p-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const id = assignHubId;
+            const zipCodes = assignText.split(/[^0-9]+/).filter((z) => z.length === 5);
+            const hubName = report.hubs.find((h) => h.id === id)?.name || "Hub";
+            run(async () => {
+              const r = await onAssignZips(id, zipCodes);
+              if (applyReport(r, zipCodes.length ? `${zipCodes.length} ZIP codes assigned to ${hubName}.` : `ZIP assignments cleared for ${hubName}.`)) {
+                setAssignHubId(null);
+                setAssignText("");
+              }
+            });
+          }}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="font-semibold">
+              Delivery ZIPs for {report.hubs.find((h) => h.id === assignHubId)?.name || assignHubId}
+            </h3>
+            <button
+              type="button"
+              className={btnCls}
+              onClick={() => {
+                setAssignHubId(null);
+                setAssignText("");
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            These giftee ZIP codes always ship to this hub while it is active, including when another hub
+            is the same distance away. One ZIP belongs to one hub. Saving replaces this hub&apos;s list.
+            Leave the box empty to clear it.
+          </p>
+          <textarea
+            value={assignText}
+            onChange={(e) => setAssignText(e.target.value)}
+            rows={8}
+            spellCheck={false}
+            placeholder={"11003\n11550\n11553"}
+            className="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
+          />
+          <button
+            type="submit"
+            disabled={pending}
+            className="mt-3 rounded-lg bg-[#0c0638] px-4 py-2 text-sm font-medium text-white hover:bg-[#162a52] disabled:opacity-50"
+          >
+            Save ZIP assignments
+          </button>
+        </form>
+      ) : null}
+
       <div className="mt-6 grid gap-6 lg:grid-cols-[2fr_1fr]">
         <form
+          ref={editRef}
           className="rounded-lg border border-slate-200 p-4"
           onSubmit={(e) => {
             e.preventDefault();
@@ -391,11 +513,13 @@ export function AdminDeliveryHubs({
                 <strong>{checkResult.postalCode}</strong>
                 {checkResult.geo ? ` (${checkResult.geo.county} County, ${checkResult.geo.state})` : ""} →{" "}
                 <strong>{checkResult.hubName}</strong>
-                {checkResult.matched === "default"
-                  ? " (default — ZIP location unknown)"
-                  : checkResult.distanceMiles != null
-                    ? ` · ${checkResult.distanceMiles} mi`
-                    : ""}
+                {checkResult.matched === "assigned"
+                  ? " (assigned to this hub)"
+                  : checkResult.matched === "default"
+                    ? " (default — ZIP location unknown)"
+                    : checkResult.distanceMiles != null
+                      ? ` · ${checkResult.distanceMiles} mi`
+                      : ""}
               </p>
               <ul className="mt-2 space-y-1 text-xs text-slate-600">
                 {checkResult.distances.map((d) => (

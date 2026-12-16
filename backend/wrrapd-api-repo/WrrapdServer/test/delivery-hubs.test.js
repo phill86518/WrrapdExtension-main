@@ -96,6 +96,48 @@ test('shopper allowlist keeps only ZIPs within 50 miles of an active hub', () =>
     assert.equal(hubs.zipWithinActiveHubRadius('11002'), false); // no centroid
 });
 
+test('an assigned giftee ZIP uses that hub when two hubs share a ZIP', () => {
+    const street = hubs.upsertHub({
+        id: 'atl-street',
+        name: 'Atlanta street',
+        kind: 'street',
+        addressLine1: '100 PEACHTREE ST',
+        city: 'ATLANTA',
+        state: 'GA',
+        postalCode: '30303',
+    }).hub;
+    const box = hubs.upsertHub({
+        id: 'atl-box',
+        name: 'Atlanta box',
+        kind: 'po-box',
+        addressLine1: 'PO BOX 999',
+        city: 'ATLANTA',
+        state: 'GA',
+        postalCode: '30303',
+    }).hub;
+    hubs.assignZips(street.id, ['30309', '30309', 'bad']);
+    assert.equal(hubs.publicHubForZip('30309').hub.hubId, street.id);
+    assert.equal(hubs.publicHubForZip('30309').hub.addressLine1, '100 PEACHTREE ST');
+    assert.equal(hubs.checkZip('30309').matched, 'assigned');
+
+    hubs.assignZips(box.id, ['30309']);
+    assert.equal(hubs.publicHubForZip('30309').hub.hubId, box.id);
+    assert.equal(hubs.publicHubForZip('30309').hub.addressLine1, 'PO BOX 999');
+
+    hubs.assignZips(street.id, ['30305'], { mode: 'add' });
+    hubs.assignZips(box.id, ['30309'], { mode: 'add' });
+    assert.equal(hubs.publicHubForZip('30305').hub.hubId, street.id);
+    assert.equal(hubs.publicHubForZip('30309').hub.hubId, box.id);
+
+    hubs.assignZips(box.id, []);
+    const report = hubs.getAdminReport(['30309', '30305']);
+    const boxRow = report.hubs.find((h) => h.id === box.id);
+    const streetRow = report.hubs.find((h) => h.id === street.id);
+    assert.deepEqual(boxRow.assignedZips, []);
+    assert.ok(streetRow.servedZips.includes('30305'));
+    assert.notEqual(hubs.checkZip('30309').matched, 'assigned');
+});
+
 test('recognizes any hub address on an order', () => {
     assert.equal(hubs.isHubAddress({ street: '150 Busch Dr #26067', postalCode: '32218' }), true);
     assert.equal(hubs.isHubAddress({ street: '12 Oak St', postalCode: '32218' }), false);

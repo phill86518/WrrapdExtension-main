@@ -26,6 +26,8 @@ export type DeliveryHubRow = {
   shipLines: string[];
   geo: { zip: string; state: string; county: string } | null;
   knownCentroid: boolean;
+  assignedZips: string[];
+  servedZips: string[];
   servedAllowedZipCount: number;
   farthestServedMiles: number;
 };
@@ -44,7 +46,7 @@ export type DeliveryHubCheck = {
   geo: { zip: string; state: string; county: string } | null;
   hubId: string;
   hubName: string;
-  matched: "nearest" | "default";
+  matched: "assigned" | "nearest" | "default";
   distanceMiles: number | null;
   distances: { id: string; name: string; postalCode: string; active: boolean; distanceMiles: number | null }[];
 };
@@ -120,6 +122,18 @@ export function setDeliveryHubActive(id: string, active: boolean): Promise<Deliv
 
 export function setDefaultDeliveryHub(id: string): Promise<DeliveryHubReport> {
   return post("/api/admin/delivery-hubs/default", { id });
+}
+
+export function assignDeliveryHubZips(
+  id: string,
+  zipCodes: string[],
+  mode: "add" | "replace" = "replace",
+): Promise<DeliveryHubReport> {
+  return post("/api/admin/delivery-hubs/assign-zips", { id, zipCodes, mode });
+}
+
+export function clearDeliveryHubZips(zipCodes: string[]): Promise<DeliveryHubReport> {
+  return post("/api/admin/delivery-hubs/clear-zips", { zipCodes });
 }
 
 export async function checkDeliveryHubZip(postalCode: string): Promise<DeliveryHubCheck> {

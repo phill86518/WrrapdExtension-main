@@ -9,7 +9,17 @@ const ZipAllowlistMap = dynamic(
   { ssr: false },
 );
 
+type HubChoice = {
+  id: string;
+  name: string;
+  addressLine1: string;
+  city: string;
+  state: string;
+  postalCode: string;
+};
+
 type PayloadResult = { ok: true; data: AllowedZipCodesPayload } | { ok: false; error: string };
+type HubResult = { ok: true } | { ok: false; error: string };
 type CheckResult = { ok: true; result: ZipCheckResult } | { ok: false; error: string };
 type MutateResult =
   | { ok: true; data: AllowedZipCodesPayload; added?: number; removed?: number }
@@ -37,22 +47,29 @@ function downloadCsv(zips: string[]) {
 
 export function AdminZipCodesEditor({
   initial,
+  hubs,
   onAdd,
   onRemove,
   onReplace,
+  onAssignZips,
+  onClearZips,
   onCheck,
   onSeedFlGa,
   onSeedLaunchMetros,
 }: {
   initial: AllowedZipCodesPayload;
+  hubs: HubChoice[];
   onAdd: (zips: string[]) => Promise<MutateResult>;
   onRemove: (zips: string[]) => Promise<MutateResult>;
   onReplace: (zips: string[], notes?: string) => Promise<PayloadResult>;
+  onAssignZips: (id: string, zipCodes: string[], mode?: "add" | "replace") => Promise<HubResult>;
+  onClearZips: (zipCodes: string[]) => Promise<HubResult>;
   onCheck: (zip: string) => Promise<CheckResult>;
   onSeedFlGa: () => Promise<PayloadResult>;
   onSeedLaunchMetros: () => Promise<PayloadResult>;
 }) {
   const [data, setData] = useState(initial);
+  const [addHubId, setAddHubId] = useState(hubs.length === 1 ? hubs[0].id : "");
   const [addText, setAddText] = useState("");
   const [removeText, setRemoveText] = useState("");
   const [checkZip, setCheckZip] = useState("");
@@ -88,11 +105,15 @@ export function AdminZipCodesEditor({
               {data.updatedAt ? ` · updated ${new Date(data.updatedAt).toLocaleString()}` : ""}
             </p>
             {data.notes ? <p className="mt-1 text-xs text-slate-500">{data.notes}</p> : null}
+            {hubs.length === 0 ? (
+              <p className="mt-2 text-sm text-amber-800">Add a delivery hub above before opening ZIP codes.</p>
+            ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              disabled={pending}
+              disabled={pending || hubs.length === 0}
+              title={hubs.length === 0 ? "Add a delivery hub before opening ZIP codes" : undefined}
               onClick={() => setMapOpen(true)}
               className="rounded-lg bg-[#0c0638] px-3 py-2 text-sm font-semibold text-white hover:bg-[#16104a] disabled:opacity-50"
             >
@@ -230,8 +251,25 @@ export function AdminZipCodesEditor({
         <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <h3 className="font-semibold text-slate-900">Add ZIP codes</h3>
           <p className="mt-1 text-sm text-slate-600">
-            Paste one or many 5-digit ZIPs (spaces, commas, or newlines). Duplicates are ignored.
+            Choose the hub retailers ship to, then paste the giftee ZIP codes. A hub has to exist before these
+            ZIP codes can be opened.
           </p>
+          <label className="mt-3 block text-xs text-slate-600">
+            Ship these ZIP codes to
+            <select
+              value={addHubId}
+              onChange={(e) => setAddHubId(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              disabled={hubs.length === 0}
+            >
+              <option value="">{hubs.length === 0 ? "Add a hub first" : "Choose a hub"}</option>
+              {hubs.map((h) => (
+                <option key={h.id} value={h.id}>
+                  {h.name} · {h.addressLine1}, {h.city} {h.state} {h.postalCode}
+                </option>
+              ))}
+            </select>
+          </label>
           <textarea
             value={addText}
             onChange={(e) => setAddText(e.target.value)}
@@ -241,18 +279,29 @@ export function AdminZipCodesEditor({
           />
           <button
             type="button"
-            disabled={pending || parseZipBlob(addText).length === 0}
+            disabled={pending || !addHubId || parseZipBlob(addText).length === 0}
             onClick={() =>
               run(async () => {
                 const zips = parseZipBlob(addText);
+                const hub = hubs.find((h) => h.id === addHubId);
+                if (!hub) {
+                  setError("Choose the hub these ZIP codes ship to.");
+                  return;
+                }
                 const r = await onAdd(zips);
                 if (!r.ok) {
                   setError(r.error);
                   return;
                 }
+                const pinned = await onAssignZips(hub.id, zips, "add");
+                if (!pinned.ok) {
+                  setData(r.data);
+                  setError(pinned.error);
+                  return;
+                }
                 setData(r.data);
                 setAddText("");
-                setMessage(`Added ${r.added ?? 0} new ZIP(s). Allowlist now has ${r.data.count}.`);
+                setMessage(`Added ${r.added ?? 0} ZIP code(s) for ${hub.name}. Retailers ship those gifts to ${hub.addressLine1}.`);
               })
             }
             className="mt-3 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
@@ -282,8 +331,13 @@ export function AdminZipCodesEditor({
                   setError(r.error);
                   return;
                 }
+                const cleared = await onClearZips(zips);
                 setData(r.data);
                 setRemoveText("");
+                if (!cleared.ok) {
+                  setError(cleared.error);
+                  return;
+                }
                 setMessage(`Removed ${r.removed ?? 0} ZIP(s). Allowlist now has ${r.data.count}.`);
               })
             }
@@ -314,6 +368,16 @@ export function AdminZipCodesEditor({
                   setError(r.error);
                   return;
                 }
+                const kept = new Set(filtered);
+                const removed = data.allowedZipCodes.filter((z) => !kept.has(z));
+                if (removed.length) {
+                  const cleared = await onClearZips(removed);
+                  if (!cleared.ok) {
+                    setData(r.data);
+                    setError(cleared.error);
+                    return;
+                  }
+                }
                 setData(r.data);
                 setMessage(`Replaced allowlist with ${r.data.count} ZIP(s).`);
               })
@@ -340,17 +404,43 @@ export function AdminZipCodesEditor({
       {mapOpen ? (
         <ZipAllowlistMap
           allowed={data.allowedZipCodes}
+          hubs={hubs}
           onClose={() => setMapOpen(false)}
-          onSave={async (zips) => {
+          onSave={async (zips, hubId) => {
+            const previous = new Set(data.allowedZipCodes);
+            const next = new Set(zips);
+            const added = zips.filter((z) => !previous.has(z));
+            const removed = data.allowedZipCodes.filter((z) => !next.has(z));
+            if (added.length > 0 && !hubId) {
+              return { ok: false as const, error: "Choose the hub the newly opened ZIP codes ship to." };
+            }
             const result = await onReplace(
               zips,
               `Gift-wrapping delivery areas updated from the ZIP map — ${zips.length} ZIPs.`,
             );
-            if (result.ok) {
-              setData(result.data);
-              setMessage(`Saved ${result.data.count.toLocaleString()} ZIP codes from the map.`);
-              setMapOpen(false);
+            if (!result.ok) return result;
+            if (added.length > 0 && hubId) {
+              const pinned = await onAssignZips(hubId, added, "add");
+              if (!pinned.ok) {
+                setData(result.data);
+                return { ok: false as const, error: pinned.error };
+              }
             }
+            if (removed.length > 0) {
+              const cleared = await onClearZips(removed);
+              if (!cleared.ok) {
+                setData(result.data);
+                return { ok: false as const, error: cleared.error };
+              }
+            }
+            setData(result.data);
+            const hub = hubs.find((h) => h.id === hubId);
+            setMessage(
+              added.length && hub
+                ? `Saved the map. ${added.length.toLocaleString()} newly opened ZIP codes ship to ${hub.name}.`
+                : `Saved ${result.data.count.toLocaleString()} ZIP codes from the map.`,
+            );
+            setMapOpen(false);
             return result;
           }}
         />
