@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'WRRAPD_LANDINGS_BUILD', '2026-10-25-landings-v46-bday' );
+define( 'WRRAPD_LANDINGS_BUILD', '2026-12-20-landings-v47-paste-first' );
 define( 'WRRAPD_LANDING_COOKIE', 'wrrapd_lp' );
 define( 'WRRAPD_LANDING_RETIRED_SLUG', 'landing-retired-20261019' );
 
@@ -569,11 +569,11 @@ function wrrapd_landing_6_parts() {
 		. '<div class="wl6-ways-btn-slot"></div>'
 		. '</div>'
 		. '<p class="wl6-ways-or">OR</p>'
-		. '<p class="wl6-ways-opt2"><span class="wl6-ways-n" aria-hidden="true">2</span> <a href="#paste-and-wrap">Copy-paste your product link</a></p>'
+		. '<p class="wl6-ways-opt2"><span class="wl6-ways-n" aria-hidden="true">2</span> <a href="#paste-and-wrap">Paste a gift link (no install)</a></p>'
 		. '</div>';
 	echo '<section class="wl wl-ways-bar" data-wl6="waysbar" aria-label="Two ways to gift-wrap"><p>Two ways to gift-wrap</p><div>'
-		. wrrapd_landing_orange( $ext, 'Chrome extension' )
-		. '<a class="wl-ghost" href="#paste-and-wrap">Copy-paste your product link</a></div></section>';
+		. '<a class="wl-orange" href="#paste-and-wrap">Paste a gift link</a>'
+		. '<a class="wl-ghost" href="' . esc_url( $ext ) . '" target="_blank" rel="noopener" data-wl-cta>Chrome extension</a></div></section>';
 	echo '</template>';
 
 	echo '<div id="wl6-body">';
@@ -607,7 +607,7 @@ function wrrapd_landing_6_parts() {
 	echo '</div></div></div></section>';
 
 	echo '<section class="wl wl-paste" data-wl6="paste" id="paste-and-wrap"><div class="wl-inner">';
-	echo wrrapd_landing_head( 'Try without the Extension (simpler)', 'Copy, paste, beautifully wrapped.', 'Miles away from the people you miss? Copy a gift\'s link from one of our partner stores and paste it here. We purchase it, wrap it by hand and deliver it to their door, finished with a bow.' );
+	echo wrrapd_landing_head( 'No extension needed', 'Copy, paste, beautifully wrapped.', 'Miles away from the people you miss? Copy a gift\'s link from one of our partner stores and paste it here. We purchase it, wrap it by hand and deliver it to their door, finished with a bow.' );
 	echo '<div class="wl-paste-grid"><div class="wl-paste-left">';
 	echo '<form class="wl-paste-form" data-wl-paste action="' . esc_url( $buy ) . '" method="get" novalidate>';
 	echo '<label class="wl-paste-zip" for="wl-paste-zip"><span>Giftee / gift-recipient\'s zip code</span>';

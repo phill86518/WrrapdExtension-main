@@ -2,7 +2,7 @@
 	'use strict';
 
 	/* Holiday flyer: stay until X. Survives reloads through Jan 2, 2027. */
-	var STORAGE_KEY = 'wrrapd_gift_popup_dismissed_holiday_2026';
+	var STORAGE_KEY = 'wrrapd_gift_popup_dismissed_paste_holiday_2026';
 	var SEASON_END_MS = Date.parse('2027-01-02T23:59:59-05:00');
 	var OPEN_DELAY_MS = 900;
 
@@ -99,6 +99,45 @@
 				}
 			}, 700);
 		}, OPEN_DELAY_MS);
+	}
+
+	var form = document.getElementById('wrrapd-gift-popup-form');
+	if (form) {
+		var linkInput = form.querySelector('input[name="link"]');
+		var zipInput = form.querySelector('input[name="zip"]');
+		var out = form.querySelector('.wrrapd-gift-popup__out');
+		var say = function (msg, focusEl) {
+			if (out) {
+				out.textContent = msg;
+			}
+			if (focusEl) {
+				focusEl.focus();
+			}
+		};
+		form.addEventListener('submit', function (event) {
+			var raw = linkInput ? String(linkInput.value || '').trim() : '';
+			var match = raw.match(/https?:\/\/\S+/i);
+			var zip = zipInput ? String(zipInput.value || '').replace(/\D/g, '').slice(0, 5) : '';
+			if (zip.length !== 5) {
+				event.preventDefault();
+				say('Please enter the giftee\'s 5-digit zip code.', zipInput);
+				return;
+			}
+			if (!match) {
+				event.preventDefault();
+				say('Please paste the full product link, starting with https://', linkInput);
+				return;
+			}
+			linkInput.value = match[0];
+			zipInput.value = zip;
+		});
+		[linkInput, zipInput].forEach(function (el) {
+			if (el) {
+				el.addEventListener('input', function () {
+					say('');
+				});
+			}
+		});
 	}
 
 	if (closeBtn) {
