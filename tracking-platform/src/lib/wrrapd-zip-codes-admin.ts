@@ -116,6 +116,34 @@ export async function checkAllowedZipCode(postalCode: string): Promise<ZipCheckR
   return body.result as ZipCheckResult;
 }
 
+export async function fetchCountiesByState(): Promise<Record<string, string[]>> {
+  const r = await fetch(`${apiBase()}/api/admin/zip-county-index`, {
+    headers: adminHeaders(),
+    cache: "no-store",
+  });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    throw new Error(typeof body.error === "string" ? body.error : `HTTP ${r.status}`);
+  }
+  const index = body.index as { countiesByState?: Record<string, string[]> } | undefined;
+  return index?.countiesByState && typeof index.countiesByState === "object" ? index.countiesByState : {};
+}
+
+export async function fetchCountyZipCodes(state: string, county: string): Promise<string[]> {
+  const u = new URL(`${apiBase()}/api/admin/zip-county-zips`);
+  u.searchParams.set("state", state);
+  u.searchParams.set("county", county);
+  const r = await fetch(u.toString(), {
+    headers: adminHeaders(),
+    cache: "no-store",
+  });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    throw new Error(typeof body.error === "string" ? body.error : `HTTP ${r.status}`);
+  }
+  return Array.isArray(body.zipCodes) ? body.zipCodes.filter((z: unknown) => typeof z === "string") : [];
+}
+
 export async function seedAllowedZipCodesStates(
   states: string[] = ["FL", "GA"],
 ): Promise<AllowedZipCodesPayload> {

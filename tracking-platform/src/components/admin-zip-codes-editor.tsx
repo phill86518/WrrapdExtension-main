@@ -22,8 +22,29 @@ type PayloadResult = { ok: true; data: AllowedZipCodesPayload } | { ok: false; e
 type HubResult = { ok: true } | { ok: false; error: string };
 type CheckResult = { ok: true; result: ZipCheckResult } | { ok: false; error: string };
 type MutateResult =
-  | { ok: true; data: AllowedZipCodesPayload; added?: number; removed?: number }
+  | { ok: true; data: AllowedZipCodesPayload; added?: number; removed?: number; countyZipCount?: number }
   | { ok: false; error: string };
+
+const STATE_NAMES: Record<string, string> = {
+  AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado",
+  CT: "Connecticut", DE: "Delaware", DC: "District of Columbia", FL: "Florida", GA: "Georgia",
+  HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa", KS: "Kansas",
+  KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland", MA: "Massachusetts",
+  MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana",
+  NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico",
+  NY: "New York", NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma",
+  OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota",
+  TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia", WA: "Washington",
+  WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming", PR: "Puerto Rico",
+};
+
+function stateLabel(code: string): string {
+  return STATE_NAMES[code] ? `${STATE_NAMES[code]} (${code})` : code;
+}
+
+function prettyPlace(name: string): string {
+  return name.toLowerCase().replace(/(^|[\s.'-])([a-z])/g, (match) => match.toUpperCase());
+}
 
 function parseZipBlob(text: string): string[] {
   return String(text || "")
@@ -48,6 +69,9 @@ function downloadCsv(zips: string[]) {
 export function AdminZipCodesEditor({
   initial,
   hubs,
+  countiesByState,
+  countyError,
+  onAddCounty,
   onAdd,
   onRemove,
   onReplace,
@@ -59,6 +83,9 @@ export function AdminZipCodesEditor({
 }: {
   initial: AllowedZipCodesPayload;
   hubs: HubChoice[];
+  countiesByState: Record<string, string[]>;
+  countyError: string | null;
+  onAddCounty: (state: string, county: string, hubId: string) => Promise<MutateResult>;
   onAdd: (zips: string[]) => Promise<MutateResult>;
   onRemove: (zips: string[]) => Promise<MutateResult>;
   onReplace: (zips: string[], notes?: string) => Promise<PayloadResult>;
@@ -69,6 +96,12 @@ export function AdminZipCodesEditor({
   onSeedLaunchMetros: () => Promise<PayloadResult>;
 }) {
   const [data, setData] = useState(initial);
+  const stateCodes = useMemo(
+    () => Object.keys(countiesByState).sort((a, b) => stateLabel(a).localeCompare(stateLabel(b))),
+    [countiesByState],
+  );
+  const [countyState, setCountyState] = useState(stateCodes.includes("NY") ? "NY" : stateCodes[0] || "");
+  const [countyName, setCountyName] = useState("");
   const [addHubId, setAddHubId] = useState(hubs.length === 1 ? hubs[0].id : "");
   const [addText, setAddText] = useState("");
   const [removeText, setRemoveText] = useState("");
@@ -79,6 +112,12 @@ export function AdminZipCodesEditor({
   const [error, setError] = useState<string | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
   const [pending, startTransition] = useTransition();
+
+  const counties = useMemo(
+    () => [...(countiesByState[countyState] || [])].sort((a, b) => a.localeCompare(b)),
+    [countiesByState, countyState],
+  );
+  const selectedCounty = counties.includes(countyName) ? countyName : counties[0] || "";
 
   const filtered = useMemo(() => {
     const q = filter.replace(/\D/g, "").slice(0, 5);
@@ -246,6 +285,94 @@ export function AdminZipCodesEditor({
           </p>
         </section>
       </div>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <h3 className="font-semibold text-slate-900">Add a county</h3>
+        <p className="mt-1 text-sm text-slate-600">
+          Pick a state, then a county. Every ZIP code in that county is opened for delivery and shipped to the hub
+          you choose. ZIP codes already on the list stay put.
+        </p>
+        {countyError ? (
+          <p className="mt-3 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{countyError}</p>
+        ) : null}
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          <label className="text-xs text-slate-600">
+            State
+            <select
+              value={countyState}
+              onChange={(e) => {
+                setCountyState(e.target.value);
+                setCountyName("");
+              }}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              disabled={stateCodes.length === 0}
+            >
+              {stateCodes.map((code) => (
+                <option key={code} value={code}>
+                  {stateLabel(code)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs text-slate-600">
+            County
+            <select
+              value={selectedCounty}
+              onChange={(e) => setCountyName(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              disabled={counties.length === 0}
+            >
+              {counties.map((name) => (
+                <option key={name} value={name}>
+                  {prettyPlace(name)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs text-slate-600">
+            Ship these ZIP codes to
+            <select
+              value={addHubId}
+              onChange={(e) => setAddHubId(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              disabled={hubs.length === 0}
+            >
+              <option value="">{hubs.length === 0 ? "Add a hub first" : "Choose a hub"}</option>
+              {hubs.map((h) => (
+                <option key={h.id} value={h.id}>
+                  {h.name} · {h.addressLine1}, {h.postalCode}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <button
+          type="button"
+          disabled={pending || !addHubId || !countyState || !selectedCounty}
+          onClick={() =>
+            run(async () => {
+              const hub = hubs.find((h) => h.id === addHubId);
+              if (!hub) {
+                setError("Choose the hub these ZIP codes ship to.");
+                return;
+              }
+              const r = await onAddCounty(countyState, selectedCounty, hub.id);
+              if (!r.ok) {
+                setError(r.error);
+                return;
+              }
+              setData(r.data);
+              const place = `${prettyPlace(selectedCounty)} County, ${stateLabel(countyState)}`;
+              setMessage(
+                `Opened ${r.countyZipCount ?? r.added ?? 0} ZIP codes in ${place}. ${r.added ?? 0} were new. Retailers ship them to ${hub.name}.`,
+              );
+            })
+          }
+          className="mt-3 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+        >
+          {selectedCounty ? `Add ${prettyPlace(selectedCounty)} County` : "Add county"}
+        </button>
+      </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">

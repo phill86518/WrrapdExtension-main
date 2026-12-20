@@ -6,6 +6,8 @@ import {
   addAllowedZipCodes,
   checkAllowedZipCode,
   fetchAllowedZipCodes,
+  fetchCountiesByState,
+  fetchCountyZipCodes,
   removeAllowedZipCodes,
   replaceAllowedZipCodes,
   seedAllowedZipCodesStates,
@@ -71,6 +73,26 @@ async function replaceAction(zips: string[], notes?: string) {
     return { ok: true as const, data };
   } catch (e) {
     return { ok: false as const, error: e instanceof Error ? e.message : "Failed to replace ZIPs" };
+  }
+}
+
+async function addCountyAction(state: string, county: string, hubId: string) {
+  "use server";
+  const session = await getSession();
+  if (!session || session.role !== "admin") {
+    return { ok: false as const, error: "Unauthorized" };
+  }
+  try {
+    const zips = await fetchCountyZipCodes(state, county);
+    if (!zips.length) {
+      return { ok: false as const, error: "That county has no ZIP codes on file." };
+    }
+    const data = await addAllowedZipCodes(zips);
+    await assignDeliveryHubZips(hubId, zips, "add");
+    revalidatePath("/admin/zip-codes");
+    return { ok: true as const, data, added: data.added, countyZipCount: zips.length };
+  } catch (e) {
+    return { ok: false as const, error: e instanceof Error ? e.message : "Failed to add the county" };
   }
 }
 
@@ -197,6 +219,14 @@ export default async function AdminZipCodesPage() {
     hubError = e instanceof Error ? e.message : "Failed to load delivery hubs";
   }
 
+  let countiesByState: Record<string, string[]> = {};
+  let countyError: string | null = null;
+  try {
+    countiesByState = await fetchCountiesByState();
+  } catch (e) {
+    countyError = e instanceof Error ? e.message : "Failed to load counties";
+  }
+
   return (
     <div className="mx-auto max-w-5xl">
       <WrrapdLogo className="mt-2 h-10 w-auto max-w-[180px] object-contain object-left" />
@@ -242,6 +272,9 @@ export default async function AdminZipCodesPage() {
             state: h.state,
             postalCode: h.postalCode,
           }))}
+          countiesByState={countiesByState}
+          countyError={countyError}
+          onAddCounty={addCountyAction}
           onAdd={addAction}
           onRemove={removeAction}
           onReplace={replaceAction}

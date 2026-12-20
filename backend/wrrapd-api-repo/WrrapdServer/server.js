@@ -606,6 +606,24 @@ app.get('/api/admin/zip-county-lookup', (req, res) => {
     res.status(200).json({ ok: true, result: hit });
 });
 
+/** Admin: every ZIP in one county, for the allowlist county picker. */
+app.get('/api/admin/zip-county-zips', (req, res) => {
+    if (!req.isApiDomain) {
+        return res.status(403).json({ error: 'Forbidden' });
+    }
+    if (!requireWrrapdAdminKey(req, res)) return;
+    const state = typeof req.query.state === 'string' ? req.query.state : '';
+    const county = typeof req.query.county === 'string' ? req.query.county : '';
+    const zipCodes = wrrapdPricing.zipCounty.listZipsForCounty(state, county);
+    res.status(200).json({
+        ok: true,
+        state: wrrapdPricing.zipCounty.normState(state),
+        county: wrrapdPricing.zipCounty.normCounty(county),
+        zipCodes,
+        count: zipCodes.length,
+    });
+});
+
 /** Admin: read delivery allowlist. */
 app.get('/api/admin/allowed-zip-codes', (req, res) => {
     if (!req.isApiDomain) {
