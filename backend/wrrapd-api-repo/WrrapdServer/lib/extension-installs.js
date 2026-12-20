@@ -1,7 +1,8 @@
 /**
  * Anonymous extension installs. Heartbeat stores id, version, firstSeen, plus
- * OS / browser (from the request user-agent) and approximate region (country,
- * state, city derived from the request IP). The raw IP is never stored.
+ * OS / browser (from the request user-agent), approximate region (country,
+ * state, city derived from the request IP, with the city point rounded to
+ * 0.1° ≈ 11 km), and the UTC days it checked in. The raw IP is never stored.
  * Email is attached only when the shopper already sends it on process-payment.
  */
 
@@ -13,6 +14,7 @@ const FILE = path.join(__dirname, '..', 'data', 'extension-installs.json');
 const TEST_INSTALL_ID = /^11111111-/;
 /** Extensions before 3.0.16 could mint two ids on first launch within a few ms. */
 const TWIN_WINDOW_MS = 2000;
+const MAX_SEEN_DAYS = 400;
 
 let geoip = null;
 try {
@@ -64,12 +66,23 @@ function regionForIp(ip) {
     if (!addr || !geoip) return null;
     const g = geoip.lookup(addr);
     if (!g) return null;
+    const [lat, lng] = Array.isArray(g.ll) ? g.ll : [];
+    const round = (n) => (Number.isFinite(n) ? Math.round(n * 10) / 10 : null);
     return {
         country: g.country || '',
         region: g.region || '',
         city: g.city || '',
         timezone: g.timezone || '',
+        lat: round(lat),
+        lng: round(lng),
     };
+}
+
+function withSeenDay(days, iso) {
+    const day = String(iso || '').slice(0, 10);
+    const set = new Set(Array.isArray(days) ? days : []);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(day)) set.add(day);
+    return [...set].sort().slice(-MAX_SEEN_DAYS);
 }
 
 function recordHeartbeat({ installId, extensionVersion, firstSeen }, meta = {}) {
@@ -80,16 +93,19 @@ function recordHeartbeat({ installId, extensionVersion, firstSeen }, meta = {}) 
     const isNew = !prev.installId;
     const { os, browser } = parseUserAgent(meta.userAgent);
     const geo = regionForIp(meta.ip);
+    const now = new Date().toISOString();
+    const first = prev.firstSeen || String(firstSeen || '').trim().slice(0, 40) || now;
     map[id] = {
         ...prev,
         installId: id,
         extensionVersion: String(extensionVersion || '').trim().slice(0, 20),
-        firstSeen: prev.firstSeen || String(firstSeen || '').trim().slice(0, 40) || new Date().toISOString(),
-        lastSeen: new Date().toISOString(),
+        firstSeen: first,
+        lastSeen: now,
         heartbeats: (Number(prev.heartbeats) || 0) + 1,
+        seenDays: withSeenDay(withSeenDay(prev.seenDays, isNew ? first : ''), now),
         ...(os ? { os } : {}),
         ...(browser ? { browser } : {}),
-        ...(geo ? { country: geo.country, region: geo.region, city: geo.city, timezone: geo.timezone } : {}),
+        ...(geo ? geo : {}),
     };
     writeMap(map);
     return { ok: true, isNew };
@@ -140,4 +156,4 @@ function listInstalls() {
     return rows.sort((a, b) => String(b.lastSeen || '').localeCompare(String(a.lastSeen || '')));
 }
 
-module.exports = { recordHeartbeat, attachPayer, listInstalls, parseUserAgent, regionForIp };
+module.exports = { recordHeartbeat, attachPayer, listInstalls, parseUserAgent, regionForIp, withSeenDay };

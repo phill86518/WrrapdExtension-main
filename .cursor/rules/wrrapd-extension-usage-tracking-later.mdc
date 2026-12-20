@@ -2,10 +2,13 @@
 
 - Random `installId` in `chrome.storage.local`.
 - Heartbeat once per day to `https://api.wrrapd.com/extension-heartbeat` with `{ installId, extensionVersion, firstSeen }` only.
-- Server adds, per install: `os` + `browser` (parsed from the request user-agent), approximate `city` / `region` / `country` / `timezone` (from the request IP via `geoip-lite`), and a `heartbeats` count. **The raw IP is never stored** on the install record. Code: `backend/wrrapd-api-repo/WrrapdServer/lib/extension-installs.js`.
+- Server adds, per install: `os` + `browser` (parsed from the request user-agent), approximate `city` / `region` / `country` / `timezone` plus a city point `lat` / `lng` rounded to 0.1° (~11 km) from the request IP via `geoip-lite`, a `heartbeats` count, and `seenDays` (UTC dates it checked in, last 400). **The raw IP is never stored** on the install record. Code: `backend/wrrapd-api-repo/WrrapdServer/lib/extension-installs.js`.
 - `installId` is attached on `process-payment` only after the shopper already sends an email.
 - Privacy page §1a (page 6772, snippet `docs/wordpress-snippets/wrrapd-privacy-page.html`) discloses browser/OS, extension version, and approximate region. Keep that line in sync if fields change.
-- Viewer: Command Center → **Extension installs** (`/admin/extension-installs`), read through the pay server's `GET /api/internal/extension-installs` (internal key). Counts exclude `duplicateOf` and `test` rows; `?all=1` shows them.
+- Viewer: Command Center → **Chrome extension tracker** (`/admin/extension-installs`, component `tracking-platform/src/components/extension-tracker.tsx`), read through the pay server's `GET /api/internal/extension-installs` (internal key). Counts exclude `duplicateOf` and `test` rows (checkbox shows them).
+  - MapLibre world map (`public/maps/world-countries-50m.json`, `public/maps/us-states-10m.json` from world-atlas / us-atlas): countries and U.S. states shaded by install count (point-in-polygon on the client), clustered city dots (gold = active this week), hover tips, click a dot to list its installs, click a row to fly to it, full-screen mode.
+  - Filters: status (today / week / month / quiet 30+ / paid), version, OS, country, search. Everything on the page follows the filters.
+  - Charts: new installs per week, daily active from `seenDays`, and breakdowns by version, OS, browser, country, U.S. state, city, last seen, paid, time zone. Install detail card shows a 12-week check-in grid.
 
 ## Duplicate ids (fixed in background.js after 3.0.15)
 

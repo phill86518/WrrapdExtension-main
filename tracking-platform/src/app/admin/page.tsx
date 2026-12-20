@@ -153,8 +153,8 @@ const MODULE_GROUPS = [
       },
       {
         href: "/admin/extension-installs",
-        title: "Extension installs",
-        body: "How many shoppers have the extension, and which version.",
+        title: "Chrome extension tracker",
+        body: "World map of installs, activity, versions, and systems.",
       },
       {
         href: "/admin/printer-coverage",
