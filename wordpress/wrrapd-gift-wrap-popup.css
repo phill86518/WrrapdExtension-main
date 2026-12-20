@@ -103,7 +103,7 @@
 	width: 100%;
 	height: 100%;
 	object-fit: cover;
-	object-position: center top;
+	object-position: var(--wgp-art-pos, center top);
 }
 
 .wrrapd-gift-popup__body {
@@ -267,7 +267,7 @@
 	}
 
 	.wrrapd-gift-popup--paste .wrrapd-gift-popup__flyer {
-		object-position: center 42%;
+		object-position: var(--wgp-art-pos-m, center 42%);
 	}
 
 	.wrrapd-gift-popup__body {

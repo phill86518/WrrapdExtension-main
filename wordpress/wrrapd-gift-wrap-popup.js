@@ -1,9 +1,10 @@
 (function () {
 	'use strict';
 
-	/* Holiday flyer: stay until X. Survives reloads through Jan 2, 2027. */
-	var STORAGE_KEY = 'wrrapd_gift_popup_dismissed_paste_holiday_2026';
-	var SEASON_END_MS = Date.parse('2027-01-02T23:59:59-05:00');
+	/* Seasonal popup: stays until X. Dismissal lasts for the current season only (PHP picks the season). */
+	var config = window.wrrapdGiftPopup || {};
+	var STORAGE_KEY = config.storageKey || 'wrrapd_gift_popup_dismissed_paste_holiday_2026';
+	var SEASON_END_MS = Date.parse(config.seasonEnd || '2027-01-02T23:59:59-05:00');
 	var OPEN_DELAY_MS = 900;
 
 	var root = document.getElementById('wrrapd-gift-popup');
@@ -11,7 +12,6 @@
 		return;
 	}
 
-	var config = window.wrrapdGiftPopup || {};
 	var closeBtn = document.getElementById('wrrapd-gift-popup-close');
 	var ctaEl = document.getElementById('wrrapd-gift-popup-cta');
 	var flyerEl = document.getElementById('wrrapd-gift-popup-flyer');
