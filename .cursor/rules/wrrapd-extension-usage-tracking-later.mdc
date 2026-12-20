@@ -1,16 +1,18 @@
----
-description: Shipped in Chrome Web Store 3.0.11 — extension install id and daily heartbeat.
-alwaysApply: true
----
-
-# Extension usage tracking — shipped in 3.0.11
-
-Included with the 3.0.11 store package (box charge for loose items).
+# Extension usage tracking — shipped in 3.0.11, enriched Dec 20 2026
 
 - Random `installId` in `chrome.storage.local`.
 - Heartbeat once per day to `https://api.wrrapd.com/extension-heartbeat` with `{ installId, extensionVersion, firstSeen }` only.
+- Server adds, per install: `os` + `browser` (parsed from the request user-agent), approximate `city` / `region` / `country` / `timezone` (from the request IP via `geoip-lite`), and a `heartbeats` count. **The raw IP is never stored** on the install record. Code: `backend/wrrapd-api-repo/WrrapdServer/lib/extension-installs.js`.
 - `installId` is attached on `process-payment` only after the shopper already sends an email.
-- Privacy page §1a already allows extension version and limited usage signals.
-- Viewer: Command Center → **Extension installs** (`/admin/extension-installs`), read through the pay server's `GET /api/internal/extension-installs` (internal key).
+- Privacy page §1a (page 6772, snippet `docs/wordpress-snippets/wrrapd-privacy-page.html`) discloses browser/OS, extension version, and approximate region. Keep that line in sync if fields change.
+- Viewer: Command Center → **Extension installs** (`/admin/extension-installs`), read through the pay server's `GET /api/internal/extension-installs` (internal key). Counts exclude `duplicateOf` and `test` rows; `?all=1` shows them.
 
-Do not ping on every product page, scrape the Chrome Web Store, or treat the local `WRRAPD_PING` as install tracking.
+## Duplicate ids (fixed in background.js after 3.0.15)
+
+Up to 3.0.15, `onInstalled` and the top-level `heartbeat()` raced on first launch and minted **two** ids within a few ms; only one survives in storage, the other never checks in again. The server flags the twin (first-seen within 2 s) as `duplicateOf`. `background.js` now shares one install/heartbeat promise; it ships with the next Chrome Web Store version.
+
+## Limits
+
+- Use region/OS only to understand installs and keep the extension reliable. **Never** use it to target ads or contact non-paying installs (Chrome Web Store Limited Use, cited on the privacy page).
+- Do not ping on every product page, scrape the Chrome Web Store, or treat the local `WRRAPD_PING` as install tracking.
+- The Chrome Web Store "users" figure is Google's weekly estimate and will not equal our list.

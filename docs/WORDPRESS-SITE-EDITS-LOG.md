@@ -8,6 +8,11 @@ WordPress + Elementor + Hello theme content mostly lives **in the production dat
 
 ## Recent changes
 
+### 2026-12-20 — Privacy §1a: OS and approximate region for extension installs
+
+- **Privacy (`/privacy/`, page 6772, `post_content`):** the extension "Technical data" bullet now also lists operating system and approximate region (country, state, city estimated from the IP; IP not stored with the record). "Last updated" → December 20, 2026. Edited live with `wp_alter_post`; snippet `docs/wordpress-snippets/wrrapd-privacy-page.html` matches.
+- Backs the pay-server change in `lib/extension-installs.js` (Command Center → Extension installs). Purge W3 cache if the old date still shows.
+
 ### 2026-12-13 — Pay-server CI (hubs) + holiday flyer popup
 
 - **CI fix (`pay-server` / `tests` workflow):** `backend/.../test/delivery-hubs.test.js` no longer assumes Jacksonville-only when the allowlist includes Nassau. Seeds Elmont, asserts jax-only drops NY ZIPs, and documents that centroid-less PO-box ZIPs stay filtered out. Unblocks `tests / pay-server` after `70a38f9` Elmont hubs.

@@ -19,6 +19,7 @@ const salesTaxZip = require(path.join(__dirname, 'lib', 'sales-tax-zip'));
 const allowedZipCodesLib = require(path.join(__dirname, 'lib', 'allowed-zip-codes'));
 const printerCoverage = require(path.join(__dirname, 'lib', 'printer-coverage'));
 const grokClient = require(path.join(__dirname, 'lib', 'grok-client'));
+const stabilityComfy = require(path.join(__dirname, 'lib', 'stability-comfy'));
 const flowerStores = require(path.join(__dirname, 'lib', 'flowers', 'stores'));
 const flowerCatalog = require(path.join(__dirname, 'lib', 'flowers', 'catalog'));
 const orderEmails = require(path.join(__dirname, 'lib', 'order-emails'));
@@ -871,7 +872,7 @@ app.post('/api/admin/delivery-hubs/default', express.json(), (req, res) => {
     }
 });
 
-/** Admin: pin giftee ZIPs to one hub. mode "add" keeps the hub's other pins. */
+/** Admin: pin giftee ZIPs to one hub. Replaces that hub's previous pins. */
 app.post('/api/admin/delivery-hubs/assign-zips', express.json({ limit: '1mb' }), (req, res) => {
     if (!req.isApiDomain) {
         return res.status(403).json({ error: 'Forbidden' });
@@ -3233,7 +3234,7 @@ app.post('/api/internal/refund-order', async (req, res) => {
     }
 });
 
-/** Command Center → anonymous extension installs (id, version, first/last seen; email only after a paid order). */
+/** Command Center → anonymous extension installs (id, version, first/last seen, OS/browser, approximate region; email only after a paid order). */
 app.get('/api/internal/extension-installs', (req, res) => {
     if (!req.isApiDomain) return res.status(403).json({ error: 'Forbidden' });
     if (!internalClaimSecretMatches(String(req.get('x-wrrapd-internal-key') || ''))) {
@@ -3247,7 +3248,10 @@ app.post('/extension-heartbeat', (req, res) => {
         return res.status(403).json({ ok: false });
     }
     const body = req.body || {};
-    const result = extensionInstalls.recordHeartbeat(body);
+    const result = extensionInstalls.recordHeartbeat(body, {
+        ip: req.ip,
+        userAgent: req.get('user-agent'),
+    });
     const saved = !!(result && result.ok);
     if (saved) {
         try {
@@ -4373,12 +4377,11 @@ app.post('/generate-ideas', async (req, res) => {
                 
                 console.log(`[generate-ideas] Stability AI prompt: ${imagePrompt.substring(0, 100)}...`);
                 
-                // Generate image using Stability AI Stable Image Core
-                const stabilityApiKey = process.env.STABILITY_API_KEY;
-                if (!stabilityApiKey) {
-                    throw new Error('STABILITY_API_KEY not configured in .env file');
-                }
-                
+                // Stable Image Core via Comfy compatibility host (Stability retired api.stability.ai image routes 2026-12-10)
+                const { hostname: imageHost, apiKey: imageApiKey, provider: imageProvider } =
+                    stabilityComfy.stabilityImageAuth();
+                console.log(`[generate-ideas] Image provider=${imageProvider} host=${imageHost}`);
+
                 // Generate initial 1.5-megapixel image using Stable Image Core
                 const formData = new FormData();
                 formData.append('prompt', imagePrompt);
@@ -4387,11 +4390,11 @@ app.post('/generate-ideas', async (req, res) => {
                 
                 const generateResponse = await new Promise((resolve, reject) => {
                     const req = https.request({
-                        hostname: 'api.stability.ai',
+                        hostname: imageHost,
                         path: '/v2beta/stable-image/generate/core',
                         method: 'POST',
                         headers: {
-                            'Authorization': `Bearer ${stabilityApiKey}`,
+                            'Authorization': `Bearer ${imageApiKey}`,
                             'Accept': 'application/json',
                             ...formData.getHeaders()
                         }
@@ -4404,21 +4407,27 @@ app.post('/generate-ideas', async (req, res) => {
                                     const parsed = JSON.parse(data);
                                     resolve({ status: 200, data: parsed });
                                 } else {
-                                    console.error(`[generate-ideas] Stability AI error response: ${data}`);
-                                    reject(new Error(`Stability AI generation failed: ${res.statusCode} ${data.substring(0, 200)}`));
+                                    console.error(`[generate-ideas] Image API error response: ${data}`);
+                                    if (stabilityComfy.isRetiredStabilityHostError(res.statusCode, data)) {
+                                        reject(new Error(
+                                            `Image API endpoint retired (${res.statusCode}). Point STABILITY_IMAGE_API_HOST at stability.comfy.org and set COMFY_API_KEY.`,
+                                        ));
+                                        return;
+                                    }
+                                    reject(new Error(`Image generation failed: ${res.statusCode} ${data.substring(0, 200)}`));
                                 }
                             } catch (parseError) {
-                                reject(new Error(`Failed to parse Stability AI response: ${parseError.message}`));
+                                reject(new Error(`Failed to parse image API response: ${parseError.message}`));
                             }
                         });
                     });
                     req.on('error', (error) => {
-                        console.error(`[generate-ideas] Stability AI request error:`, error);
+                        console.error(`[generate-ideas] Image API request error:`, error);
                         reject(error);
                     });
                     req.setTimeout(120000, () => {
                         req.destroy();
-                        reject(new Error('Stability AI request timeout'));
+                        reject(new Error('Image API request timeout'));
                     });
                     formData.pipe(req);
                 });
@@ -4643,11 +4652,16 @@ app.post('/api/save-ai-design', async (req, res) => {
         if (shouldUpscale && imageBase64) {
             console.log(`[save-ai-design] Upscaling selected design using Fast Upscaler...`);
             
-            const stabilityApiKey = process.env.STABILITY_API_KEY;
-            if (!stabilityApiKey) {
-                console.warn(`[save-ai-design] STABILITY_API_KEY not configured, saving original image without upscaling`);
-            } else {
+            let upscaleAuth;
+            try {
+                upscaleAuth = stabilityComfy.stabilityImageAuth();
+            } catch (authErr) {
+                console.warn(`[save-ai-design] ${authErr.message}; saving original image without upscaling`);
+                upscaleAuth = null;
+            }
+            if (upscaleAuth) {
                 try {
+                    console.log(`[save-ai-design] Upscale provider=${upscaleAuth.provider} host=${upscaleAuth.hostname}`);
                     const upscaleFormData = new FormData();
                     upscaleFormData.append('image', Buffer.from(imageBase64, 'base64'), {
                         filename: 'image.png',
@@ -4656,11 +4670,11 @@ app.post('/api/save-ai-design', async (req, res) => {
 
                     const upscaleResponse = await new Promise((resolve, reject) => {
                         const req = https.request({
-                            hostname: 'api.stability.ai',
+                            hostname: upscaleAuth.hostname,
                             path: '/v2beta/stable-image/upscale/fast',
                             method: 'POST',
                             headers: {
-                                'Authorization': `Bearer ${stabilityApiKey}`,
+                                'Authorization': `Bearer ${upscaleAuth.apiKey}`,
                                 'Accept': 'application/json',
                                 ...upscaleFormData.getHeaders()
                             }
@@ -4673,22 +4687,28 @@ app.post('/api/save-ai-design', async (req, res) => {
                                         const parsed = JSON.parse(data);
                                         resolve({ status: 200, data: parsed });
                                     } else {
-                                        console.error(`[save-ai-design] Stability AI upscale error response (${res.statusCode}): ${data.substring(0, 500)}`);
-                                        reject(new Error(`Stability AI upscale failed: ${res.statusCode} ${data.substring(0, 200)}`));
+                                        console.error(`[save-ai-design] Upscale error response (${res.statusCode}): ${data.substring(0, 500)}`);
+                                        if (stabilityComfy.isRetiredStabilityHostError(res.statusCode, data)) {
+                                            reject(new Error(
+                                                `Upscale endpoint retired (${res.statusCode}). Use stability.comfy.org + COMFY_API_KEY.`,
+                                            ));
+                                            return;
+                                        }
+                                        reject(new Error(`Image upscale failed: ${res.statusCode} ${data.substring(0, 200)}`));
                                     }
                                 } catch (parseError) {
                                     console.error(`[save-ai-design] Failed to parse upscale response: ${parseError.message}, data: ${data.substring(0, 200)}`);
-                                    reject(new Error(`Failed to parse Stability AI upscale response: ${parseError.message}`));
+                                    reject(new Error(`Failed to parse upscale response: ${parseError.message}`));
                                 }
                             });
                         });
                         req.on('error', (error) => {
-                            console.error(`[save-ai-design] Stability AI upscale request error:`, error);
+                            console.error(`[save-ai-design] Upscale request error:`, error);
                             reject(error);
                         });
                         req.setTimeout(120000, () => {
                             req.destroy();
-                            reject(new Error('Stability AI upscale request timeout'));
+                            reject(new Error('Image upscale request timeout'));
                         });
                         upscaleFormData.pipe(req);
                     });
@@ -4699,7 +4719,7 @@ app.post('/api/save-ai-design', async (req, res) => {
                         console.log(`[save-ai-design] ✓ Design upscaled to 4x (up to 4MP)`);
                     } else {
                         console.error(`[save-ai-design] Unexpected upscale response format:`, JSON.stringify(upscaleResponse.data).substring(0, 500));
-                        throw new Error('No image returned from Stability AI upscaler - unexpected response format');
+                        throw new Error('No image returned from upscaler - unexpected response format');
                     }
                 } catch (upscaleError) {
                     // If upscaling fails, log the error but continue with the original image
@@ -5114,11 +5134,24 @@ require(path.join(__dirname, 'lib', 'buy', 'routes'))(app, {
 
 // Health check endpoint for PM2 monitoring
 app.get('/health', (req, res) => {
-    res.status(200).json({ 
-        status: 'ok', 
+    let imageGen = { configured: false, host: null, provider: null };
+    try {
+        const auth = stabilityComfy.stabilityImageAuth();
+        imageGen = { configured: true, host: auth.hostname, provider: auth.provider };
+    } catch (e) {
+        imageGen = {
+            configured: false,
+            host: stabilityComfy.stabilityImageHost(),
+            provider: null,
+            error: e.message,
+        };
+    }
+    res.status(200).json({
+        status: 'ok',
         timestamp: new Date().toISOString(),
         uptime: process.uptime(),
-        memory: process.memoryUsage()
+        memory: process.memoryUsage(),
+        imageGen,
     });
 });
 

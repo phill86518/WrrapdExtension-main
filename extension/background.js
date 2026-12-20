@@ -20,19 +20,41 @@ chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => 
   return false;
 });
 
-async function ensureInstall() {
-  const cur = await chrome.storage.local.get(INSTALL_KEY);
-  const existing = cur[INSTALL_KEY];
-  if (existing && typeof existing.installId === "string" && existing.installId) return existing;
-  const row = {
-    installId: crypto.randomUUID(),
-    firstSeen: new Date().toISOString(),
-  };
-  await chrome.storage.local.set({ [INSTALL_KEY]: row });
-  return row;
+// onInstalled / onStartup and the top-level call all fire on the same wake;
+// share one promise so a fresh install mints exactly one id and one ping.
+let installPromise = null;
+let heartbeatPromise = null;
+
+function ensureInstall() {
+  if (!installPromise) {
+    installPromise = (async () => {
+      const cur = await chrome.storage.local.get(INSTALL_KEY);
+      const existing = cur[INSTALL_KEY];
+      if (existing && typeof existing.installId === "string" && existing.installId) return existing;
+      const row = {
+        installId: crypto.randomUUID(),
+        firstSeen: new Date().toISOString(),
+      };
+      await chrome.storage.local.set({ [INSTALL_KEY]: row });
+      return row;
+    })().catch((e) => {
+      installPromise = null;
+      throw e;
+    });
+  }
+  return installPromise;
 }
 
-async function heartbeat() {
+function heartbeat() {
+  if (!heartbeatPromise) {
+    heartbeatPromise = sendHeartbeat().finally(() => {
+      heartbeatPromise = null;
+    });
+  }
+  return heartbeatPromise;
+}
+
+async function sendHeartbeat() {
   try {
     const row = await ensureInstall();
     const day = new Date().toISOString().slice(0, 10);

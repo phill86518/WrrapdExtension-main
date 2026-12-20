@@ -1,0 +1,27 @@
+---
+description: Watch third-party API sunsets (Stability→Comfy, etc.) so wrap-image and similar features do not break silently
+alwaysApply: true
+---
+
+# Vendor API sunsets — stay ahead
+
+When shopper AI wrap images, upscaling, or similar vendor-backed features fail, **check for endpoint retirement first** (HTTP 410, `endpoint_sunset`, “has been retired”). Do not assume a bad credit card until the API response says payment/credits.
+
+## Known migration (wrap images)
+
+| Was | Now (from 2026-12-10) |
+|---|---|
+| Host `api.stability.ai` image/3D routes | Comfy compatibility: `stability.comfy.org` |
+| Env `STABILITY_API_KEY` for images | Env `COMFY_API_KEY` (+ optional `STABILITY_IMAGE_API_HOST`) |
+| Code | `backend/wrrapd-api-repo/WrrapdServer/lib/stability-comfy.js` + `/generate-ideas` + `/save-ai-design` upscale |
+
+Announcement: [Stability KB — transition to Comfy](https://kb.stability.ai/knowledge-base/transitioning-stability-ai-image-3d-api-endpoints-to-comfyui). Migration: [Comfy Stability migration](https://docs.comfy.org/development/comfy-router/stability-migration).
+
+Image gen is **server-only** (`api.wrrapd.com`). Fixing the host/key does **not** require a Chrome Web Store republish — restart `wrrapd-server` after `.env` / code change.
+
+## Agent habits
+
+1. After any vendor outage on image gen, grepping `pm2-*.log` for `410`, `endpoint_sunset`, `402`, `payment_required` before guessing.
+2. Prefer probing `/health` → `imageGen.configured` / `imageGen.host` on the pay server.
+3. When editing wrap-image code, keep using `stabilityComfy.stabilityImageAuth()` — never hardcode `api.stability.ai` for generate/upscale again.
+4. Periodically (or when Roger asks “are we current?”): skim Stability/Comfy/xAI/Helcim changelogs for deprecations that touch WrrapdServer.

@@ -8,6 +8,21 @@ Build for the store on Windows: `npm run build:store` → upload `extension/wrra
 
 ---
 
+## Next store version (unreleased — no version bump yet)
+
+### One install id per browser (Dec 20, 2026)
+
+**Bug:** on first launch `onInstalled` and the top-level `heartbeat()` in `background.js` both ran before
+storage had an id, so every new install minted **two** ids and sent two or three heartbeats. Command Center
+counted 33 installs for 17 real browsers.
+
+`background.js` now shares one install promise and one heartbeat promise. No new permissions.
+
+Server side (live now, no store upload needed): heartbeats also record OS, browser, and approximate
+city/state/country (raw IP not stored); Command Center hides the duplicate twins and test ids.
+
+---
+
 ## 3.0.15 — ready for Chrome Web Store (Oct 23, 2026)
 
 Same listing as 3.0.14 (`lobngnjcjeimefihnobdmocicopikoip`), so installed copies update on their own.
