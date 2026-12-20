@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'WRRAPD_GIFT_POPUP_BUILD', '2026-12-20-holiday-paste-v4' );
+define( 'WRRAPD_GIFT_POPUP_BUILD', '2026-12-20-holiday-paste-v5' );
 
 /** Set true to hide the homepage gift-wrap intro popup. */
 define( 'WRRAPD_GIFT_POPUP_SUSPENDED', false );
