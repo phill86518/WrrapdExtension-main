@@ -10,8 +10,6 @@ import {
   fetchCountyZipCodes,
   removeAllowedZipCodes,
   replaceAllowedZipCodes,
-  seedAllowedZipCodesStates,
-  seedLaunchMetroZipCodes,
   type AllowedZipCodesPayload,
 } from "@/lib/wrrapd-zip-codes-admin";
 import {
@@ -26,21 +24,41 @@ import {
   type DeliveryHubInput,
   type DeliveryHubReport,
 } from "@/lib/delivery-hubs-admin";
+import { formatOpenBlockMessage, prepareOpenCandidates } from "@/lib/zip-routing-plan";
 import { notFound } from "next/navigation";
 import { revalidatePath } from "next/cache";
 
 export const dynamic = "force-dynamic";
 
-async function addAction(zips: string[]) {
+function adminBy(session: { userId?: string } | null): string {
+  return session?.userId || "admin";
+}
+
+async function addAction(zips: string[], hubId: string) {
   "use server";
   const session = await getSession();
   if (!session || session.role !== "admin") {
     return { ok: false as const, error: "Unauthorized" };
   }
+  if (!hubId) {
+    return { ok: false as const, error: "Choose the hub these ZIP codes ship to." };
+  }
   try {
-    const data = await addAllowedZipCodes(zips);
+    const prep = await prepareOpenCandidates(zips, hubId, adminBy(session));
+    if (!prep.ready.length) {
+      return { ok: false as const, error: formatOpenBlockMessage(prep.blocked) || "No ZIP codes were ready to open." };
+    }
+    const data = await addAllowedZipCodes(prep.ready);
+    await assignDeliveryHubZips(hubId, prep.ready, "add");
     revalidatePath("/admin/zip-codes");
-    return { ok: true as const, data, added: data.added };
+    revalidatePath("/admin/zip-routing");
+    return {
+      ok: true as const,
+      data,
+      added: data.added,
+      blockedCount: prep.blocked.length,
+      blockedMessage: prep.blocked.length ? formatOpenBlockMessage(prep.blocked) : undefined,
+    };
   } catch (e) {
     return { ok: false as const, error: e instanceof Error ? e.message : "Failed to add ZIPs" };
   }
@@ -82,17 +100,95 @@ async function addCountyAction(state: string, county: string, hubId: string) {
   if (!session || session.role !== "admin") {
     return { ok: false as const, error: "Unauthorized" };
   }
+  if (!hubId) {
+    return { ok: false as const, error: "Choose the hub these ZIP codes ship to." };
+  }
   try {
     const zips = await fetchCountyZipCodes(state, county);
     if (!zips.length) {
       return { ok: false as const, error: "That county has no ZIP codes on file." };
     }
-    const data = await addAllowedZipCodes(zips);
-    await assignDeliveryHubZips(hubId, zips, "add");
+    const prep = await prepareOpenCandidates(zips, hubId, adminBy(session));
+    if (!prep.ready.length) {
+      return {
+        ok: false as const,
+        error:
+          formatOpenBlockMessage(prep.blocked) ||
+          "No ZIP codes in that county are ready. Set hub pickup and staffing on Delivery routing first.",
+      };
+    }
+    const data = await addAllowedZipCodes(prep.ready);
+    await assignDeliveryHubZips(hubId, prep.ready, "add");
     revalidatePath("/admin/zip-codes");
-    return { ok: true as const, data, added: data.added, countyZipCount: zips.length };
+    revalidatePath("/admin/zip-routing");
+    return {
+      ok: true as const,
+      data,
+      added: data.added,
+      countyZipCount: zips.length,
+      blockedCount: prep.blocked.length,
+      blockedMessage: prep.blocked.length ? formatOpenBlockMessage(prep.blocked) : undefined,
+    };
   } catch (e) {
     return { ok: false as const, error: e instanceof Error ? e.message : "Failed to add the county" };
+  }
+}
+
+/** Map save: removals always apply; newly opened ZIPs must pass the staffing gate. */
+async function mapSaveAction(zips: string[], hubId: string | null) {
+  "use server";
+  const session = await getSession();
+  if (!session || session.role !== "admin") {
+    return { ok: false as const, error: "Unauthorized" };
+  }
+  try {
+    const current = await fetchAllowedZipCodes();
+    const previous = new Set(current.allowedZipCodes);
+    const desired = [...new Set(zips.map((z) => String(z || "").replace(/\D/g, "").slice(0, 5)).filter((z) => z.length === 5))];
+    const added = desired.filter((z) => !previous.has(z));
+    const removed = current.allowedZipCodes.filter((z) => !desired.includes(z));
+
+    let readyAdded: string[] = [];
+    let blockedMessage: string | undefined;
+    let blockedCount = 0;
+    if (added.length) {
+      if (!hubId) {
+        return { ok: false as const, error: "Choose the hub the newly opened ZIP codes ship to." };
+      }
+      const prep = await prepareOpenCandidates(added, hubId, adminBy(session));
+      readyAdded = prep.ready.filter((z) => !previous.has(z));
+      blockedCount = prep.blocked.length;
+      blockedMessage = prep.blocked.length ? formatOpenBlockMessage(prep.blocked) : undefined;
+      if (!readyAdded.length && !removed.length) {
+        return { ok: false as const, error: blockedMessage || "No ZIP codes were ready to open." };
+      }
+    }
+
+    const finalZips = [
+      ...current.allowedZipCodes.filter((z) => !removed.includes(z)),
+      ...readyAdded.filter((z) => !previous.has(z)),
+    ];
+    const data = await replaceAllowedZipCodes(
+      finalZips,
+      `Gift-wrapping delivery areas updated from the ZIP map — ${finalZips.length} ZIPs.`,
+    );
+    if (readyAdded.length && hubId) {
+      await assignDeliveryHubZips(hubId, readyAdded, "add");
+    }
+    if (removed.length) {
+      await clearDeliveryHubZips(removed);
+    }
+    revalidatePath("/admin/zip-codes");
+    revalidatePath("/admin/zip-routing");
+    return {
+      ok: true as const,
+      data,
+      added: readyAdded.length,
+      blockedCount,
+      blockedMessage,
+    };
+  } catch (e) {
+    return { ok: false as const, error: e instanceof Error ? e.message : "Failed to save map ZIPs" };
   }
 }
 
@@ -116,13 +212,11 @@ async function seedFlGaAction() {
   if (!session || session.role !== "admin") {
     return { ok: false as const, error: "Unauthorized" };
   }
-  try {
-    const data = await seedAllowedZipCodesStates(["FL", "GA"]);
-    revalidatePath("/admin/zip-codes");
-    return { ok: true as const, data };
-  } catch (e) {
-    return { ok: false as const, error: e instanceof Error ? e.message : "Failed to seed ZIPs" };
-  }
+  return {
+    ok: false as const,
+    error:
+      "Bulk seed is blocked. Each open ZIP needs a hub, hub pickup, WrapStar, and deliverer — open counties or paste ZIPs after staffing them on Delivery routing.",
+  };
 }
 
 async function seedLaunchMetrosAction() {
@@ -131,13 +225,11 @@ async function seedLaunchMetrosAction() {
   if (!session || session.role !== "admin") {
     return { ok: false as const, error: "Unauthorized" };
   }
-  try {
-    const data = await seedLaunchMetroZipCodes();
-    revalidatePath("/admin/zip-codes");
-    return { ok: true as const, data };
-  } catch (e) {
-    return { ok: false as const, error: e instanceof Error ? e.message : "Failed to seed launch metros" };
-  }
+  return {
+    ok: false as const,
+    error:
+      "Bulk seed is blocked. Each open ZIP needs a hub, hub pickup, WrapStar, and deliverer — open counties or paste ZIPs after staffing them on Delivery routing.",
+  };
 }
 
 type HubReportResult = { ok: true; report: DeliveryHubReport } | { ok: false; error: string };
@@ -232,8 +324,9 @@ export default async function AdminZipCodesPage() {
       <WrrapdLogo className="mt-2 h-10 w-auto max-w-[180px] object-contain object-left" />
       <h1 className="mt-2 text-3xl font-semibold">Allowed ZIP codes</h1>
       <p className="mt-1 text-sm text-slate-600">
-        Add a delivery hub first. Then open giftee ZIP codes and choose which hub retailers ship those
-        gifts to. <strong>View ZIPs</strong> on a hub lists every giftee ZIP that currently ships there.
+        Add a delivery hub and set its pickup person on Delivery routing first. A ZIP only opens when it
+        has a hub, hub pickup, WrapStar, and deliverer. <strong>View ZIPs</strong> on a hub lists every
+        giftee ZIP that currently ships there.
       </p>
 
       {loadError && (
@@ -278,7 +371,7 @@ export default async function AdminZipCodesPage() {
           onAdd={addAction}
           onRemove={removeAction}
           onReplace={replaceAction}
-          onAssignZips={assignHubZipsAction}
+          onMapSave={mapSaveAction}
           onClearZips={clearHubZipsAction}
           onCheck={checkAction}
           onSeedFlGa={seedFlGaAction}

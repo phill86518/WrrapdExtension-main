@@ -4,7 +4,15 @@ import { isWrapOnly } from "./metros";
 import { ALLOCATION_RADIUS_MILES } from "./allocation";
 import { distanceBetweenZipsMiles } from "./zip-centroids-us";
 import { fetchDeliveryHubReport, checkDeliveryHubZip, type DeliveryHubRow } from "./delivery-hubs-admin";
-import { normalizeEmail, type ZipRoute, type ZipRouteTable } from "./zip-routes";
+import { fetchAllowedZipCodes } from "./wrrapd-zip-codes-admin";
+import {
+  mergeAutoAllocation,
+  normalizeEmail,
+  normalizeRouteZip,
+  readZipRoutes,
+  type ZipRoute,
+  type ZipRouteTable,
+} from "./zip-routes";
 import type { DeliveryDriver, WrapStar } from "./types";
 
 /** People who can be routed today: onboarded wrappers and approved deliverers, each with an email. */
@@ -228,4 +236,162 @@ export function assessZips(input: {
     }
     return { zip, open: true, hubId, hubName: hub?.name, pickupEmail, route, issues, warnings };
   });
+}
+
+export type OpenGateResult = {
+  ready: string[];
+  blocked: Array<{ zip: string; issues: string[] }>;
+};
+
+/**
+ * Gate for newly opened shopper ZIPs. Each ZIP must already have:
+ * an active hub (or the hub being assigned in this same open), a pickup person
+ * at that hub, an onboarded WrapStar, and an approved deliverer.
+ * Existing open ZIPs are not re-checked here — only candidates being opened.
+ */
+export function evaluateOpenCandidates(input: {
+  candidateZips: string[];
+  alreadyOpen: Set<string>;
+  table: ZipRouteTable;
+  staff: ActiveStaff;
+  hubs: DeliveryHubRow[];
+  hubOf: Map<string, string>;
+  /** Hub chosen in the same open request; treated as serving every candidate. */
+  pendingHubId?: string;
+}): OpenGateResult {
+  const { candidateZips, alreadyOpen, table, staff, hubs, hubOf, pendingHubId } = input;
+  const pending = pendingHubId ? hubs.find((h) => h.id === pendingHubId) : undefined;
+  const routeOf = new Map(table.routes.map((r) => [r.zip, r]));
+  const ready: string[] = [];
+  const blocked: OpenGateResult["blocked"] = [];
+
+  for (const raw of candidateZips) {
+    const zip = String(raw || "").replace(/\D/g, "").slice(0, 5);
+    if (zip.length !== 5) continue;
+    if (alreadyOpen.has(zip)) {
+      ready.push(zip);
+      continue;
+    }
+
+    const issues: string[] = [];
+    const hubId = pending?.id || hubOf.get(zip);
+    const hub = hubId ? hubs.find((h) => h.id === hubId) : undefined;
+    const pickupEmail = hub ? table.hubPickups[hub.id] : undefined;
+    const route = routeOf.get(zip);
+
+    if (!hub) issues.push("No hub");
+    else if (!hub.active) issues.push(`Hub ${hub.name} is inactive`);
+    if (hub && !pickupEmail) issues.push(`Nobody picks up at ${hub.name}`);
+    else if (pickupEmail && !courierByEmail(staff, pickupEmail) && !wrapperByEmail(staff, pickupEmail)) {
+      issues.push("Pickup person is not active yet");
+    }
+
+    if (!route) {
+      issues.push("No WrapStar / deliverer route — set it on Delivery routing first");
+    } else {
+      const w = wrapperByEmail(staff, route.wrapperEmail);
+      if (!w) issues.push("WrapStar is not onboarded yet");
+      const selfDelivers = route.delivererEmail === route.wrapperEmail;
+      if (selfDelivers) {
+        if (w && isWrapOnly(w)) issues.push(`${w.name} is wrap-only but set to deliver`);
+      } else if (!courierByEmail(staff, route.delivererEmail)) {
+        issues.push("Deliverer is not approved yet");
+      }
+    }
+
+    if (issues.length) blocked.push({ zip, issues });
+    else ready.push(zip);
+  }
+
+  return { ready, blocked };
+}
+
+/** Short admin-facing summary of blocked opens. */
+export function formatOpenBlockMessage(blocked: OpenGateResult["blocked"], limit = 8): string {
+  if (!blocked.length) return "";
+  const lines = blocked.slice(0, limit).map((b) => `${b.zip}: ${b.issues.join("; ")}`);
+  const more = blocked.length > limit ? ` (+${blocked.length - limit} more)` : "";
+  return `Blocked ${blocked.length} ZIP${blocked.length === 1 ? "" : "s"} — each open ZIP needs a hub, hub pickup, WrapStar, and deliverer. ${lines.join(" · ")}${more}`;
+}
+
+export type PrepareOpenResult = OpenGateResult & {
+  table: ZipRouteTable;
+  hubs: DeliveryHubRow[];
+  hubOf: Map<string, string>;
+  staff: ActiveStaff;
+  autoRoutes: number;
+  autoPickups: number;
+};
+
+/**
+ * Before opening ZIPs: fill empty hub pickups and missing routes via Auto-allocate
+ * for the candidates, then return which ones are ready vs blocked.
+ */
+export async function prepareOpenCandidates(
+  candidateZips: string[],
+  pendingHubId: string,
+  by: string,
+): Promise<PrepareOpenResult> {
+  const zips = [...new Set(candidateZips.map(normalizeRouteZip).filter((z) => z.length === 5))];
+  const [allowed, table0, staff, hubInfo] = await Promise.all([
+    fetchAllowedZipCodes(),
+    readZipRoutes(),
+    loadActiveStaff(),
+    hubByZip([]),
+  ]);
+  const hubs = hubInfo.hubs;
+  const hub = hubs.find((h) => h.id === pendingHubId);
+  if (!hub) {
+    return {
+      ready: [],
+      blocked: zips.map((zip) => ({ zip, issues: ["Choose an active delivery hub"] })),
+      table: table0,
+      hubs,
+      hubOf: hubInfo.byZip,
+      staff,
+      autoRoutes: 0,
+      autoPickups: 0,
+    };
+  }
+  if (!hub.active) {
+    return {
+      ready: [],
+      blocked: zips.map((zip) => ({ zip, issues: [`Hub ${hub.name} is inactive`] })),
+      table: table0,
+      hubs,
+      hubOf: hubInfo.byZip,
+      staff,
+      autoRoutes: 0,
+      autoPickups: 0,
+    };
+  }
+
+  // Plan only for candidates that still need a route; merge so other auto routes stay put.
+  // Empty need still runs the planner so empty hub pickups can be filled.
+  const need = zips.filter((z) => !table0.routes.some((r) => r.zip === z));
+  const plan = planAutoAllocation(need, table0, staff, hubs);
+  const applied = await mergeAutoAllocation(plan.routes, plan.pickups, by);
+  const table = await readZipRoutes();
+  const hubOf = new Map(hubInfo.byZip);
+  for (const z of zips) hubOf.set(z, hub.id);
+
+  const gate = evaluateOpenCandidates({
+    candidateZips: zips,
+    alreadyOpen: new Set(allowed.allowedZipCodes),
+    table,
+    staff,
+    hubs,
+    hubOf,
+    pendingHubId: hub.id,
+  });
+
+  return {
+    ...gate,
+    table,
+    hubs,
+    hubOf,
+    staff,
+    autoRoutes: applied.routes,
+    autoPickups: applied.pickups,
+  };
 }

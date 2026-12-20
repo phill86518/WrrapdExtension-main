@@ -133,6 +133,41 @@ export async function applyAutoAllocation(
   return { routes: autos.length, pickups: filled };
 }
 
+/**
+ * Fill missing routes / empty hub pickups without wiping other auto routes.
+ * Used when opening a subset of ZIPs so the rest of the table stays intact.
+ */
+export async function mergeAutoAllocation(
+  autoRoutes: Array<Pick<ZipRoute, "zip" | "wrapperEmail" | "delivererEmail" | "bulkyDelivererEmail">>,
+  pickups: Record<string, string>,
+  by: string,
+): Promise<{ routes: number; pickups: number }> {
+  const cur = await readZipRoutes();
+  const now = new Date().toISOString();
+  const byZip = new Map(cur.routes.map((r) => [r.zip, r]));
+  let routes = 0;
+  for (const raw of autoRoutes) {
+    const zip = normalizeRouteZip(raw.zip);
+    const existing = byZip.get(zip);
+    if (existing && existing.source !== "auto") continue;
+    if (existing) continue;
+    const route = cleanRoute({ ...raw, source: "auto", updatedAt: now, updatedBy: by });
+    if (!route) continue;
+    byZip.set(route.zip, route);
+    routes += 1;
+  }
+  const hubPickups = { ...cur.hubPickups };
+  let filled = 0;
+  for (const [hubId, email] of Object.entries(pickups)) {
+    if (!hubPickups[hubId] && normalizeEmail(email)) {
+      hubPickups[hubId] = normalizeEmail(email);
+      filled += 1;
+    }
+  }
+  await writeTable({ ...cur, routes: [...byZip.values()], hubPickups }, by);
+  return { routes, pickups: filled };
+}
+
 /** Upsert one assignment for many ZIPs at once. */
 export async function saveZipRoutes(
   zips: string[],

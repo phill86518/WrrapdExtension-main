@@ -22,7 +22,15 @@ type PayloadResult = { ok: true; data: AllowedZipCodesPayload } | { ok: false; e
 type HubResult = { ok: true } | { ok: false; error: string };
 type CheckResult = { ok: true; result: ZipCheckResult } | { ok: false; error: string };
 type MutateResult =
-  | { ok: true; data: AllowedZipCodesPayload; added?: number; removed?: number; countyZipCount?: number }
+  | {
+      ok: true;
+      data: AllowedZipCodesPayload;
+      added?: number;
+      removed?: number;
+      countyZipCount?: number;
+      blockedCount?: number;
+      blockedMessage?: string;
+    }
   | { ok: false; error: string };
 
 const STATE_NAMES: Record<string, string> = {
@@ -75,7 +83,7 @@ export function AdminZipCodesEditor({
   onAdd,
   onRemove,
   onReplace,
-  onAssignZips,
+  onMapSave,
   onClearZips,
   onCheck,
   onSeedFlGa,
@@ -86,10 +94,10 @@ export function AdminZipCodesEditor({
   countiesByState: Record<string, string[]>;
   countyError: string | null;
   onAddCounty: (state: string, county: string, hubId: string) => Promise<MutateResult>;
-  onAdd: (zips: string[]) => Promise<MutateResult>;
+  onAdd: (zips: string[], hubId: string) => Promise<MutateResult>;
   onRemove: (zips: string[]) => Promise<MutateResult>;
   onReplace: (zips: string[], notes?: string) => Promise<PayloadResult>;
-  onAssignZips: (id: string, zipCodes: string[], mode?: "add" | "replace") => Promise<HubResult>;
+  onMapSave: (zips: string[], hubId: string | null) => Promise<MutateResult>;
   onClearZips: (zipCodes: string[]) => Promise<HubResult>;
   onCheck: (zip: string) => Promise<CheckResult>;
   onSeedFlGa: () => Promise<PayloadResult>;
@@ -146,7 +154,12 @@ export function AdminZipCodesEditor({
             {data.notes ? <p className="mt-1 text-xs text-slate-500">{data.notes}</p> : null}
             {hubs.length === 0 ? (
               <p className="mt-2 text-sm text-amber-800">Add a delivery hub above before opening ZIP codes.</p>
-            ) : null}
+            ) : (
+              <p className="mt-2 text-sm text-slate-600">
+                Opening a ZIP is blocked until that hub has a pickup person and the ZIP has a WrapStar and
+                deliverer on Delivery routing (Auto-allocate can fill those).
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             <button
@@ -289,8 +302,8 @@ export function AdminZipCodesEditor({
       <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <h3 className="font-semibold text-slate-900">Add a county</h3>
         <p className="mt-1 text-sm text-slate-600">
-          Pick a state, then a county. Every ZIP code in that county is opened for delivery and shipped to the hub
-          you choose. ZIP codes already on the list stay put.
+          Pick a state, then a county. Only ZIP codes that already have (or can be auto-assigned) a hub pickup,
+          WrapStar, and deliverer are opened. The rest stay closed. ZIP codes already on the list stay put.
         </p>
         {countyError ? (
           <p className="mt-3 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{countyError}</p>
@@ -364,8 +377,9 @@ export function AdminZipCodesEditor({
               setData(r.data);
               const place = `${prettyPlace(selectedCounty)} County, ${stateLabel(countyState)}`;
               setMessage(
-                `Opened ${r.countyZipCount ?? r.added ?? 0} ZIP codes in ${place}. ${r.added ?? 0} were new. Retailers ship them to ${hub.name}.`,
+                `Opened ${r.added ?? 0} of ${r.countyZipCount ?? r.added ?? 0} ZIP codes in ${place}. Retailers ship them to ${hub.name}.`,
               );
+              if (r.blockedMessage) setError(r.blockedMessage);
             })
           }
           className="mt-3 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
@@ -378,8 +392,8 @@ export function AdminZipCodesEditor({
         <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <h3 className="font-semibold text-slate-900">Add ZIP codes</h3>
           <p className="mt-1 text-sm text-slate-600">
-            Choose the hub retailers ship to, then paste the giftee ZIP codes. A hub has to exist before these
-            ZIP codes can be opened.
+            Choose the hub retailers ship to, then paste the giftee ZIP codes. Each ZIP also needs a hub
+            pickup, WrapStar, and deliverer before it will open.
           </p>
           <label className="mt-3 block text-xs text-slate-600">
             Ship these ZIP codes to
@@ -415,20 +429,17 @@ export function AdminZipCodesEditor({
                   setError("Choose the hub these ZIP codes ship to.");
                   return;
                 }
-                const r = await onAdd(zips);
+                const r = await onAdd(zips, hub.id);
                 if (!r.ok) {
                   setError(r.error);
                   return;
                 }
-                const pinned = await onAssignZips(hub.id, zips, "add");
-                if (!pinned.ok) {
-                  setData(r.data);
-                  setError(pinned.error);
-                  return;
-                }
                 setData(r.data);
                 setAddText("");
-                setMessage(`Added ${r.added ?? 0} ZIP code(s) for ${hub.name}. Retailers ship those gifts to ${hub.addressLine1}.`);
+                setMessage(
+                  `Added ${r.added ?? 0} ZIP code(s) for ${hub.name}. Retailers ship those gifts to ${hub.addressLine1}.`,
+                );
+                if (r.blockedMessage) setError(r.blockedMessage);
               })
             }
             className="mt-3 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
@@ -534,39 +545,16 @@ export function AdminZipCodesEditor({
           hubs={hubs}
           onClose={() => setMapOpen(false)}
           onSave={async (zips, hubId) => {
-            const previous = new Set(data.allowedZipCodes);
-            const next = new Set(zips);
-            const added = zips.filter((z) => !previous.has(z));
-            const removed = data.allowedZipCodes.filter((z) => !next.has(z));
-            if (added.length > 0 && !hubId) {
-              return { ok: false as const, error: "Choose the hub the newly opened ZIP codes ship to." };
-            }
-            const result = await onReplace(
-              zips,
-              `Gift-wrapping delivery areas updated from the ZIP map — ${zips.length} ZIPs.`,
-            );
+            const result = await onMapSave(zips, hubId);
             if (!result.ok) return result;
-            if (added.length > 0 && hubId) {
-              const pinned = await onAssignZips(hubId, added, "add");
-              if (!pinned.ok) {
-                setData(result.data);
-                return { ok: false as const, error: pinned.error };
-              }
-            }
-            if (removed.length > 0) {
-              const cleared = await onClearZips(removed);
-              if (!cleared.ok) {
-                setData(result.data);
-                return { ok: false as const, error: cleared.error };
-              }
-            }
             setData(result.data);
             const hub = hubs.find((h) => h.id === hubId);
             setMessage(
-              added.length && hub
-                ? `Saved the map. ${added.length.toLocaleString()} newly opened ZIP codes ship to ${hub.name}.`
+              result.added && hub
+                ? `Saved the map. ${result.added.toLocaleString()} newly opened ZIP codes ship to ${hub.name}.`
                 : `Saved ${result.data.count.toLocaleString()} ZIP codes from the map.`,
             );
+            if (result.blockedMessage) setError(result.blockedMessage);
             setMapOpen(false);
             return result;
           }}
