@@ -30,10 +30,6 @@ import { revalidatePath } from "next/cache";
 
 export const dynamic = "force-dynamic";
 
-function adminBy(session: { userId?: string } | null): string {
-  return session?.userId || "admin";
-}
-
 async function addAction(zips: string[], hubId: string) {
   "use server";
   const session = await getSession();
@@ -44,7 +40,7 @@ async function addAction(zips: string[], hubId: string) {
     return { ok: false as const, error: "Choose the hub these ZIP codes ship to." };
   }
   try {
-    const prep = await prepareOpenCandidates(zips, hubId, adminBy(session));
+    const prep = await prepareOpenCandidates(zips, hubId);
     if (!prep.ready.length) {
       return { ok: false as const, error: formatOpenBlockMessage(prep.blocked) || "No ZIP codes were ready to open." };
     }
@@ -108,13 +104,13 @@ async function addCountyAction(state: string, county: string, hubId: string) {
     if (!zips.length) {
       return { ok: false as const, error: "That county has no ZIP codes on file." };
     }
-    const prep = await prepareOpenCandidates(zips, hubId, adminBy(session));
+    const prep = await prepareOpenCandidates(zips, hubId);
     if (!prep.ready.length) {
       return {
         ok: false as const,
         error:
           formatOpenBlockMessage(prep.blocked) ||
-          "No ZIP codes in that county are ready. Set hub pickup and staffing on Delivery routing first.",
+          "No ZIP codes in that county are ready. Assign hub pickup, WrapStar, and deliverer from the dropdowns on Delivery routing first.",
       };
     }
     const data = await addAllowedZipCodes(prep.ready);
@@ -155,7 +151,7 @@ async function mapSaveAction(zips: string[], hubId: string | null) {
       if (!hubId) {
         return { ok: false as const, error: "Choose the hub the newly opened ZIP codes ship to." };
       }
-      const prep = await prepareOpenCandidates(added, hubId, adminBy(session));
+      const prep = await prepareOpenCandidates(added, hubId);
       readyAdded = prep.ready.filter((z) => !previous.has(z));
       blockedCount = prep.blocked.length;
       blockedMessage = prep.blocked.length ? formatOpenBlockMessage(prep.blocked) : undefined;
@@ -215,7 +211,7 @@ async function seedFlGaAction() {
   return {
     ok: false as const,
     error:
-      "Bulk seed is blocked. Each open ZIP needs a hub, hub pickup, WrapStar, and deliverer — open counties or paste ZIPs after staffing them on Delivery routing.",
+      "Bulk seed is blocked. Assign hub pickup, WrapStar, and deliverer from the Delivery routing dropdowns, then open ZIPs or counties one area at a time.",
   };
 }
 
@@ -228,7 +224,7 @@ async function seedLaunchMetrosAction() {
   return {
     ok: false as const,
     error:
-      "Bulk seed is blocked. Each open ZIP needs a hub, hub pickup, WrapStar, and deliverer — open counties or paste ZIPs after staffing them on Delivery routing.",
+      "Bulk seed is blocked. Assign hub pickup, WrapStar, and deliverer from the Delivery routing dropdowns, then open ZIPs or counties one area at a time.",
   };
 }
 
@@ -324,8 +320,8 @@ export default async function AdminZipCodesPage() {
       <WrrapdLogo className="mt-2 h-10 w-auto max-w-[180px] object-contain object-left" />
       <h1 className="mt-2 text-3xl font-semibold">Allowed ZIP codes</h1>
       <p className="mt-1 text-sm text-slate-600">
-        Add a delivery hub and set its pickup person on Delivery routing first. A ZIP only opens when it
-        has a hub, hub pickup, WrapStar, and deliverer. <strong>View ZIPs</strong> on a hub lists every
+        Add a delivery hub, then on Delivery routing pick the hub pickup, WrapStar, and deliverer from the
+        dropdowns. A ZIP only opens when those are set. <strong>View ZIPs</strong> on a hub lists every
         giftee ZIP that currently ships there.
       </p>
 

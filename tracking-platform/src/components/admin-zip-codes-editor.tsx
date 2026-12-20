@@ -156,8 +156,8 @@ export function AdminZipCodesEditor({
               <p className="mt-2 text-sm text-amber-800">Add a delivery hub above before opening ZIP codes.</p>
             ) : (
               <p className="mt-2 text-sm text-slate-600">
-                Opening a ZIP is blocked until that hub has a pickup person and the ZIP has a WrapStar and
-                deliverer on Delivery routing (Auto-allocate can fill those).
+                Opening a ZIP is blocked until you assign that hub&apos;s pickup person, WrapStar, and
+                deliverer from the dropdowns on Delivery routing.
               </p>
             )}
           </div>
@@ -302,8 +302,8 @@ export function AdminZipCodesEditor({
       <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <h3 className="font-semibold text-slate-900">Add a county</h3>
         <p className="mt-1 text-sm text-slate-600">
-          Pick a state, then a county. Only ZIP codes that already have (or can be auto-assigned) a hub pickup,
-          WrapStar, and deliverer are opened. The rest stay closed. ZIP codes already on the list stay put.
+          Pick a state, then a county. Only ZIP codes you already staffed on Delivery routing (hub pickup,
+          WrapStar, deliverer) are opened. The rest stay closed. ZIP codes already on the list stay put.
         </p>
         {countyError ? (
           <p className="mt-3 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{countyError}</p>

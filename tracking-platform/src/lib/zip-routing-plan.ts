@@ -5,14 +5,7 @@ import { ALLOCATION_RADIUS_MILES } from "./allocation";
 import { distanceBetweenZipsMiles } from "./zip-centroids-us";
 import { fetchDeliveryHubReport, checkDeliveryHubZip, type DeliveryHubRow } from "./delivery-hubs-admin";
 import { fetchAllowedZipCodes } from "./wrrapd-zip-codes-admin";
-import {
-  mergeAutoAllocation,
-  normalizeEmail,
-  normalizeRouteZip,
-  readZipRoutes,
-  type ZipRoute,
-  type ZipRouteTable,
-} from "./zip-routes";
+import { normalizeEmail, normalizeRouteZip, readZipRoutes, type ZipRoute, type ZipRouteTable } from "./zip-routes";
 import type { DeliveryDriver, WrapStar } from "./types";
 
 /** People who can be routed today: onboarded wrappers and approved deliverers, each with an email. */
@@ -287,7 +280,7 @@ export function evaluateOpenCandidates(input: {
     }
 
     if (!route) {
-      issues.push("No WrapStar / deliverer route — set it on Delivery routing first");
+      issues.push("No WrapStar / deliverer — assign them from the dropdowns on Delivery routing");
     } else {
       const w = wrapperByEmail(staff, route.wrapperEmail);
       if (!w) issues.push("WrapStar is not onboarded yet");
@@ -311,7 +304,7 @@ export function formatOpenBlockMessage(blocked: OpenGateResult["blocked"], limit
   if (!blocked.length) return "";
   const lines = blocked.slice(0, limit).map((b) => `${b.zip}: ${b.issues.join("; ")}`);
   const more = blocked.length > limit ? ` (+${blocked.length - limit} more)` : "";
-  return `Blocked ${blocked.length} ZIP${blocked.length === 1 ? "" : "s"} — each open ZIP needs a hub, hub pickup, WrapStar, and deliverer. ${lines.join(" · ")}${more}`;
+  return `Blocked ${blocked.length} ZIP${blocked.length === 1 ? "" : "s"} — assign hub pickup, WrapStar, and deliverer from the Delivery routing dropdowns first. ${lines.join(" · ")}${more}`;
 }
 
 export type PrepareOpenResult = OpenGateResult & {
@@ -319,21 +312,18 @@ export type PrepareOpenResult = OpenGateResult & {
   hubs: DeliveryHubRow[];
   hubOf: Map<string, string>;
   staff: ActiveStaff;
-  autoRoutes: number;
-  autoPickups: number;
 };
 
 /**
- * Before opening ZIPs: fill empty hub pickups and missing routes via Auto-allocate
- * for the candidates, then return which ones are ready vs blocked.
+ * Check whether candidate ZIPs may open. Does not auto-allocate — staffing must
+ * already be set manually on Delivery routing (hub pickup + WrapStar + deliverer).
  */
 export async function prepareOpenCandidates(
   candidateZips: string[],
   pendingHubId: string,
-  by: string,
 ): Promise<PrepareOpenResult> {
   const zips = [...new Set(candidateZips.map(normalizeRouteZip).filter((z) => z.length === 5))];
-  const [allowed, table0, staff, hubInfo] = await Promise.all([
+  const [allowed, table, staff, hubInfo] = await Promise.all([
     fetchAllowedZipCodes(),
     readZipRoutes(),
     loadActiveStaff(),
@@ -345,33 +335,23 @@ export async function prepareOpenCandidates(
     return {
       ready: [],
       blocked: zips.map((zip) => ({ zip, issues: ["Choose an active delivery hub"] })),
-      table: table0,
+      table,
       hubs,
       hubOf: hubInfo.byZip,
       staff,
-      autoRoutes: 0,
-      autoPickups: 0,
     };
   }
   if (!hub.active) {
     return {
       ready: [],
       blocked: zips.map((zip) => ({ zip, issues: [`Hub ${hub.name} is inactive`] })),
-      table: table0,
+      table,
       hubs,
       hubOf: hubInfo.byZip,
       staff,
-      autoRoutes: 0,
-      autoPickups: 0,
     };
   }
 
-  // Plan only for candidates that still need a route; merge so other auto routes stay put.
-  // Empty need still runs the planner so empty hub pickups can be filled.
-  const need = zips.filter((z) => !table0.routes.some((r) => r.zip === z));
-  const plan = planAutoAllocation(need, table0, staff, hubs);
-  const applied = await mergeAutoAllocation(plan.routes, plan.pickups, by);
-  const table = await readZipRoutes();
   const hubOf = new Map(hubInfo.byZip);
   for (const z of zips) hubOf.set(z, hub.id);
 
@@ -385,13 +365,5 @@ export async function prepareOpenCandidates(
     pendingHubId: hub.id,
   });
 
-  return {
-    ...gate,
-    table,
-    hubs,
-    hubOf,
-    staff,
-    autoRoutes: applied.routes,
-    autoPickups: applied.pickups,
-  };
+  return { ...gate, table, hubs, hubOf, staff };
 }

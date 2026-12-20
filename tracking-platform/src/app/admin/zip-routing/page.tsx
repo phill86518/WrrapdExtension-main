@@ -11,14 +11,13 @@ import { JOYRIDER_LABEL, WRAPRIDER_LABEL } from "@/lib/role-labels";
 import {
   BULKY_LONGEST_IN,
   BULKY_SUM_IN,
-  applyAutoAllocation,
   normalizeEmail,
   readZipRoutes,
   removeZipRoutes,
   saveHubPickup,
   saveZipRoutes,
 } from "@/lib/zip-routes";
-import { assessZips, hubByZip, loadActiveStaff, planAutoAllocation } from "@/lib/zip-routing-plan";
+import { assessZips, hubByZip, loadActiveStaff } from "@/lib/zip-routing-plan";
 
 export const dynamic = "force-dynamic";
 
@@ -68,7 +67,7 @@ async function clearAction(formData: FormData) {
   if (!zips.length) back("err", "Tick the ZIPs to clear.");
   await removeZipRoutes(zips, by);
   revalidatePath(BASE);
-  back("ok", `Cleared ${zips.length} ZIP${zips.length === 1 ? "" : "s"}. Run Auto-allocate to refill them.`);
+  back("ok", `Cleared ${zips.length} ZIP${zips.length === 1 ? "" : "s"}. Assign them again from the dropdowns below.`);
 }
 
 async function pickupAction(formData: FormData) {
@@ -80,28 +79,6 @@ async function pickupAction(formData: FormData) {
   await saveHubPickup(hubId, String(formData.get("pickupEmail") || ""), by);
   revalidatePath(BASE);
   back("ok", "Hub pickup saved.");
-}
-
-async function autoAction() {
-  "use server";
-  const by = await adminId();
-  if (!by) return;
-  const [allowed, table, staff] = await Promise.all([fetchAllowedZipCodes(), readZipRoutes(), loadActiveStaff()]);
-  const { hubs } = await hubByZip(allowed.allowedZipCodes);
-  const plan = planAutoAllocation(allowed.allowedZipCodes, table, staff, hubs);
-  const res = await applyAutoAllocation(plan.routes, plan.pickups, by);
-  revalidatePath(BASE);
-  revalidatePath("/admin/allocations");
-  back(
-    "ok",
-    `Auto-allocated ${res.routes} ZIP${res.routes === 1 ? "" : "s"} and filled ${res.pickups} hub pickup${
-      res.pickups === 1 ? "" : "s"
-    }. Manual overrides were kept.${
-      plan.unfilled.length
-        ? ` ${plan.unfilled.length} open ZIP${plan.unfilled.length === 1 ? " has" : "s have"} nobody active within range.`
-        : ""
-    }`,
-  );
 }
 
 type Person = { email: string; name: string; tags: string[] };
@@ -220,10 +197,9 @@ export default async function AdminZipRoutingPage({
       <h1 className="text-2xl font-semibold text-slate-900">Delivery routing by ZIP</h1>
       <p className="mt-1 text-sm text-slate-600">
         Every ZIP open to shoppers needs four things: a hub the retailer ships to, someone who picks up at that
-        hub, a WrapStar, and a deliverer (the WrapStar when they deliver). <strong>Auto-allocate</strong> fills
-        every ZIP you have not overridden from active, onboarded people within 15 miles; anything you save below
-        is a manual override and auto never changes it. Bulky packages (longest side over {BULKY_LONGEST_IN} in, or
-        L+W+H over {BULKY_SUM_IN} in) go to the bulky deliverer when one is set. Hubs and which ZIPs are open are
+        hub, a WrapStar, and a deliverer (the WrapStar when they deliver). Assign people from the dropdowns
+        below — auto-allocate is off for now. Bulky packages (longest side over {BULKY_LONGEST_IN} in, or L+W+H
+        over {BULKY_SUM_IN} in) go to the bulky deliverer when one is set. Hubs and which ZIPs are open are
         managed under{" "}
         <Link href="/admin/zip-codes" className="underline">
           Allowed ZIP codes
@@ -259,11 +235,7 @@ export default async function AdminZipRoutingPage({
             {stale.length ? ` ${stale.length} route${stale.length === 1 ? " is" : "s are"} for ZIPs that are not open.` : ""}
           </p>
         </div>
-        <form action={autoAction} className="ml-auto">
-          <button className="rounded-lg bg-[#0c0638] px-4 py-2 text-sm font-semibold text-white hover:bg-[#16104a]">
-            Auto-allocate
-          </button>
-        </form>
+        <p className="ml-auto text-xs text-slate-600">Use the dropdowns below to assign people.</p>
       </section>
 
       <section className="mt-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -438,7 +410,7 @@ export default async function AdminZipRoutingPage({
             <button className="rounded border border-rose-300 bg-white px-3 py-1.5 text-sm text-rose-800 hover:bg-rose-50">
               Clear ticked routes
             </button>
-            <span className="ml-2 text-xs text-slate-500">Cleared ZIPs go back to Auto-allocate on the next run.</span>
+            <span className="ml-2 text-xs text-slate-500">Cleared ZIPs stay empty until you assign people from the dropdowns.</span>
           </div>
         ) : null}
       </form>
