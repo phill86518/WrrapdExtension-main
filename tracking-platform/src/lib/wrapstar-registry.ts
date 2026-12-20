@@ -5,7 +5,7 @@ import type { WrapStar } from "./types";
 import { getFirestoreDb } from "./firebase-admin";
 import { trackingWrapstarsCollection, trackingDriversCollection } from "./tracking-firestore";
 import { generateWrapstarId, wrapstarIdFromLegacy } from "./wrapstar-id";
-import { DEMO_EMPLOYEE_IDS } from "./employee-id";
+import { DEMO_EMPLOYEE_IDS, isProtectedRoger } from "./employee-id";
 
 const DATA_DIR = path.join(process.cwd(), ".data");
 const FILE = path.join(DATA_DIR, "wrapstars.json");
@@ -196,6 +196,20 @@ async function ensureDemoWrapstars(existing: WrapStar[]): Promise<WrapStar[]> {
   return [...DEFAULT_WRAPSTARS];
 }
 
+/** Keep founder Roger on the WrapStar roster even when other demos were cleared. */
+async function ensureProtectedRogerWrapstar(existing: WrapStar[]): Promise<WrapStar[]> {
+  if (existing.some((w) => isProtectedRoger(w))) return existing;
+  const roger = DEFAULT_WRAPSTARS.find((w) => w.id === ROGER_ID) || DEFAULT_WRAPSTARS[0]!;
+  const col = trackingWrapstarsCollection();
+  if (col) {
+    await col.doc(roger.id).set(roger);
+    return [...existing, roger].sort((a, b) => a.allocationRank - b.allocationRank);
+  }
+  const next = [...existing, roger].sort((a, b) => a.allocationRank - b.allocationRank);
+  await writeWrapstarsFile(next);
+  return next;
+}
+
 export async function listRegisteredWrapstars(): Promise<WrapStar[]> {
   const col = trackingWrapstarsCollection();
   if (col) {
@@ -205,7 +219,7 @@ export async function listRegisteredWrapstars(): Promise<WrapStar[]> {
       .map((doc) => normalizeWrapStar(doc.data() as WrapStar))
       .filter((x): x is WrapStar => !!x);
     if (list.length === 0) return [...DEFAULT_WRAPSTARS];
-    return ensureDemoWrapstars(list);
+    return ensureProtectedRogerWrapstar(await ensureDemoWrapstars(list));
   }
 
   try {
@@ -218,16 +232,16 @@ export async function listRegisteredWrapstars(): Promise<WrapStar[]> {
       const migrated = await migrateLegacyDriversFile();
       if (migrated?.length) {
         await writeWrapstarsFile(migrated);
-        return ensureDemoWrapstars(migrated);
+        return ensureProtectedRogerWrapstar(await ensureDemoWrapstars(migrated));
       }
       return [...DEFAULT_WRAPSTARS];
     }
-    return ensureDemoWrapstars(list);
+    return ensureProtectedRogerWrapstar(await ensureDemoWrapstars(list));
   } catch {
     const migrated = await migrateLegacyDriversFile();
     if (migrated?.length) {
       await writeWrapstarsFile(migrated);
-      return ensureDemoWrapstars(migrated);
+      return ensureProtectedRogerWrapstar(await ensureDemoWrapstars(migrated));
     }
     await writeWrapstarsFile(DEFAULT_WRAPSTARS);
     return [...DEFAULT_WRAPSTARS];
@@ -411,12 +425,13 @@ export async function updateWrapstar(
 }
 
 export async function deleteWrapstar(wrapstarId: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (wrapstarId === ROGER_ID || wrapstarId === "drv-1") {
-    return { ok: false, error: "Primary founder WrapStar (Roger) cannot be deleted." };
-  }
   const all = await listRegisteredWrapstars();
-  if (!all.some((d) => d.id === wrapstarId)) {
+  const found = all.find((d) => d.id === wrapstarId);
+  if (!found) {
     return { ok: false, error: "WrapStar not found." };
+  }
+  if (isProtectedRoger(found) || wrapstarId === ROGER_ID || wrapstarId === "drv-1") {
+    return { ok: false, error: "Founder WrapStar (Roger) cannot be deleted." };
   }
   const next = all
     .filter((d) => d.id !== wrapstarId)

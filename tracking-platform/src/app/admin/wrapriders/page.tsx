@@ -6,9 +6,11 @@ import { listOrdersForCourier, listOrdersForWrapstar } from "@/lib/data";
 import {
   addWraprider,
   deleteWraprider,
+  founderWrapriderId,
   listWrapriders,
   updateWraprider,
 } from "@/lib/wraprider-registry";
+import { isProtectedRoger } from "@/lib/employee-id";
 import { listMetros, metroForPostalCode } from "@/lib/metros";
 import type { MetroId, OnboardingStatus } from "@/lib/types";
 import { normalizeOrderStatus } from "@/lib/types";
@@ -38,8 +40,12 @@ async function deleteAction(formData: FormData) {
   const session = await getSession();
   if (!session || session.role !== "admin") return;
   const id = String(formData.get("wrapriderId") || "");
-  await deleteWraprider(id);
+  const res = await deleteWraprider(id);
+  if (!res.ok) {
+    redirect(`/admin/wrapriders?error=${encodeURIComponent(res.error)}`);
+  }
   revalidatePath("/admin/wrapriders");
+  redirect("/admin/wrapriders?removed=1");
 }
 
 async function statusAction(formData: FormData) {
@@ -184,16 +190,20 @@ export default async function AdminWrapridersPage() {
                       >
                         Open profile
                       </Link>
-                      <details className="rounded-lg border border-rose-200 px-2 py-1.5">
-                        <summary className="cursor-pointer text-xs font-semibold text-rose-800">Remove WrapRider</summary>
-                        <form action={deleteAction} className="mt-2 space-y-1">
-                          <input type="hidden" name="wrapriderId" value={w.id} />
-                          <p className="text-[11px] text-slate-600">Removes them from Command Center.</p>
-                          <button type="submit" className="rounded bg-rose-700 px-2 py-1 text-xs font-bold text-white">
-                            Yes, remove
-                          </button>
-                        </form>
-                      </details>
+                      {isProtectedRoger(w) || w.id === founderWrapriderId() ? (
+                        <p className="text-[11px] text-slate-400">Founder account (cannot be removed)</p>
+                      ) : (
+                        <details className="rounded-lg border border-rose-200 px-2 py-1.5">
+                          <summary className="cursor-pointer text-xs font-semibold text-rose-800">Remove WrapRider</summary>
+                          <form action={deleteAction} className="mt-2 space-y-1">
+                            <input type="hidden" name="wrapriderId" value={w.id} />
+                            <p className="text-[11px] text-slate-600">Removes them from Command Center.</p>
+                            <button type="submit" className="rounded bg-rose-700 px-2 py-1 text-xs font-bold text-white">
+                              Yes, remove
+                            </button>
+                          </form>
+                        </details>
+                      )}
                     </td>
                   </tr>
                 );

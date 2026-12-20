@@ -95,10 +95,28 @@ export const DEMO_EMPLOYEE_IDS = {
   wrapstarCasey: "8261090301",
   /** Devon — Driver, FL 32218, serial 01 → 7260981201 */
   driverDevon: "7260981201",
+  /** Roger — JoyRider, FL 32218, serial 02 → 7260981202 (founder, undeletable) */
+  driverRoger: "7260981202",
   /** Morgan — Driver, GA 30309, serial 01 → 7261090301 */
   driverMorgan: "7261090301",
   /** Riley — Driver, FL 32256, serial 01 → 7260965201 */
   driverRiley: "7260965201",
   /** Alex — WrapRider, FL 32218, serial 01 → 6260981201 */
   wrapriderAlex: "6260981201",
+  /** Roger — WrapRider, FL 32218, serial 02 → 6260981202 (founder, undeletable) */
+  wrapriderRoger: "6260981202",
 } as const;
+
+/** Founder Roger across WrapStar / JoyRider / WrapRider — never delete. */
+export function isProtectedRoger(person: { id?: string; name?: string }): boolean {
+  const id = String(person.id || "").trim();
+  if (
+    id === DEMO_EMPLOYEE_IDS.wrapstarRoger ||
+    id === "drv-1" ||
+    id === DEMO_EMPLOYEE_IDS.driverRoger ||
+    id === DEMO_EMPLOYEE_IDS.wrapriderRoger
+  ) {
+    return true;
+  }
+  return (person.name || "").trim().toLowerCase() === "roger";
+}

@@ -17,8 +17,8 @@ export const FOUNDER_PORTAL_EMAIL = "admin@wrrapd.com";
 
 export const FOUNDER_PORTAL_SEATS = {
   wrapstar: { id: DEMO_EMPLOYEE_IDS.wrapstarRoger, name: "Roger" },
-  driver: { id: DEMO_EMPLOYEE_IDS.driverDevon, name: "Devon Blake" },
-  wraprider: { id: DEMO_EMPLOYEE_IDS.wrapriderAlex, name: "Alex Rivera" },
+  driver: { id: DEMO_EMPLOYEE_IDS.driverRoger, name: "Roger" },
+  wraprider: { id: DEMO_EMPLOYEE_IDS.wrapriderRoger, name: "Roger" },
 } as const;
 
 export function founderPortalPassword(): string {

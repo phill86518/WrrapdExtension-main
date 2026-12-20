@@ -3,12 +3,25 @@ import path from "path";
 import type { MetroId, OnboardingStatus, WrapRider } from "./types";
 import { trackingWrapridersCollection } from "./tracking-firestore";
 import { metroForPostalCode, getMetro } from "./metros";
-import { allocateEmployeeId, DEMO_EMPLOYEE_IDS } from "./employee-id";
+import { allocateEmployeeId, DEMO_EMPLOYEE_IDS, isProtectedRoger } from "./employee-id";
 
 const DATA_DIR = path.join(process.cwd(), ".data");
 const FILE = path.join(DATA_DIR, "wrapriders.json");
 
+const ROGER_WRAPRIDER: WrapRider = {
+  id: DEMO_EMPLOYEE_IDS.wrapriderRoger,
+  displayId: DEMO_EMPLOYEE_IDS.wrapriderRoger,
+  name: "Roger",
+  homePostalCode: "32218",
+  metroId: "jacksonville",
+  status: "approved",
+  notes: "Founder — Roger (6260981202 · FL 32218)",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+};
+
 const DEFAULT_WRAPRIDERS: WrapRider[] = [
+  ROGER_WRAPRIDER,
   {
     id: DEMO_EMPLOYEE_IDS.wrapriderAlex,
     displayId: DEMO_EMPLOYEE_IDS.wrapriderAlex,
@@ -116,9 +129,27 @@ async function listWrapridersRaw(): Promise<WrapRider[]> {
   return readLocal();
 }
 
+/** Keep founder Roger on the WrapRider roster even when other demos were cleared. */
+async function ensureProtectedRogerWraprider(): Promise<void> {
+  const existing = await listWrapridersRaw();
+  if (existing.some((w) => isProtectedRoger(w))) return;
+  const col = trackingWrapridersCollection();
+  if (col) {
+    await col.doc(ROGER_WRAPRIDER.id).set(ROGER_WRAPRIDER);
+    return;
+  }
+  await writeFile([...existing, ROGER_WRAPRIDER].sort((a, b) => a.name.localeCompare(b.name)));
+}
+
 export async function listWrapriders(): Promise<WrapRider[]> {
   await ensureDemoWrapriders();
+  await ensureProtectedRogerWraprider();
   return (await listWrapridersRaw()).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Founder WrapRider id (Roger) — for UI protection. */
+export function founderWrapriderId(): string {
+  return DEMO_EMPLOYEE_IDS.wrapriderRoger;
 }
 
 export async function findWrapriderById(id: string): Promise<WrapRider | undefined> {
@@ -266,6 +297,9 @@ export async function deleteWraprider(
   const all = await listWrapriders();
   const found = all.find((d) => d.id === wrapriderId);
   if (!found) return { ok: false, error: "WrapRider not found." };
+  if (isProtectedRoger(found)) {
+    return { ok: false, error: "Founder WrapRider (Roger) cannot be deleted." };
+  }
   const col = trackingWrapridersCollection();
   if (col) {
     await col.doc(wrapriderId).delete();

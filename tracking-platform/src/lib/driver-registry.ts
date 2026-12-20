@@ -4,7 +4,7 @@ import type { DeliveryDriver, MetroId, OnboardingStatus } from "./types";
 import { trackingDeliveryDriversCollection } from "./tracking-firestore";
 import { metroForPostalCode, getMetro } from "./metros";
 import { DEMO_DRIVER_ATL_ID, DEMO_DRIVER_JAX_ID } from "./demo-ids";
-import { allocateEmployeeId, DEMO_EMPLOYEE_IDS } from "./employee-id";
+import { allocateEmployeeId, DEMO_EMPLOYEE_IDS, isProtectedRoger } from "./employee-id";
 
 const DATA_DIR = path.join(process.cwd(), ".data");
 const FILE = path.join(DATA_DIR, "delivery-drivers.json");
@@ -12,8 +12,20 @@ const FILE = path.join(DATA_DIR, "delivery-drivers.json");
 export { DEMO_DRIVER_JAX_ID, DEMO_DRIVER_ATL_ID };
 
 const RILEY_ID = DEMO_EMPLOYEE_IDS.driverRiley;
+const ROGER_JOYRIDER: DeliveryDriver = {
+  id: DEMO_EMPLOYEE_IDS.driverRoger,
+  displayId: DEMO_EMPLOYEE_IDS.driverRoger,
+  name: "Roger",
+  homePostalCode: "32218",
+  metroId: "jacksonville",
+  status: "approved",
+  notes: "Founder — Roger (7260981202 · FL 32218)",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+};
 
 const DEFAULT_DELIVERY_DRIVERS: DeliveryDriver[] = [
+  ROGER_JOYRIDER,
   {
     id: DEMO_EMPLOYEE_IDS.driverDevon,
     displayId: DEMO_EMPLOYEE_IDS.driverDevon,
@@ -140,9 +152,27 @@ async function listDeliveryDriversRaw(): Promise<DeliveryDriver[]> {
   return readLocal();
 }
 
+/** Keep founder Roger on the JoyRider roster even when other demos were cleared. */
+async function ensureProtectedRogerJoyrider(): Promise<void> {
+  const existing = await listDeliveryDriversRaw();
+  if (existing.some((d) => isProtectedRoger(d))) return;
+  const col = trackingDeliveryDriversCollection();
+  if (col) {
+    await col.doc(ROGER_JOYRIDER.id).set(ROGER_JOYRIDER);
+    return;
+  }
+  await writeFile([...existing, ROGER_JOYRIDER].sort((a, b) => a.name.localeCompare(b.name)));
+}
+
 export async function listDeliveryDrivers(): Promise<DeliveryDriver[]> {
   await ensureDemoDeliveryDrivers();
+  await ensureProtectedRogerJoyrider();
   return (await listDeliveryDriversRaw()).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Founder JoyRider id (Roger) — for UI protection. */
+export function founderJoyriderId(): string {
+  return DEMO_EMPLOYEE_IDS.driverRoger;
 }
 
 export async function findDeliveryDriverById(id: string): Promise<DeliveryDriver | undefined> {
@@ -281,7 +311,11 @@ export async function deleteDeliveryDriver(
   driverId: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const all = await listDeliveryDrivers();
-  if (!all.some((d) => d.id === driverId)) return { ok: false, error: "JoyRider not found." };
+  const found = all.find((d) => d.id === driverId);
+  if (!found) return { ok: false, error: "JoyRider not found." };
+  if (isProtectedRoger(found)) {
+    return { ok: false, error: "Founder JoyRider (Roger) cannot be deleted." };
+  }
   const next = all.filter((d) => d.id !== driverId);
   const col = trackingDeliveryDriversCollection();
   if (col) {

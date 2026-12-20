@@ -270,7 +270,7 @@ export default async function AdminWrapstarsPage({
                       </button>
                     </form>
                   </details>
-                  {w.id !== founderWrapstarId() ? (
+                  {w.id !== founderWrapstarId() && w.name.trim().toLowerCase() !== "roger" ? (
                     <details className="rounded-lg border border-rose-200 px-2 py-1.5">
                       <summary className="cursor-pointer text-xs font-semibold text-rose-800">Remove WrapStar</summary>
                       <form action={deleteAction} className="mt-2 space-y-1">
