@@ -165,24 +165,25 @@ async function seedFirestoreWrapstarsIfEmpty(col: CollectionReference) {
   await batch.commit();
 }
 
-/** Upsert structured 10-digit demo WrapStars if missing (does not remove legacy rows). */
+/**
+ * Seed demos only when the roster is empty.
+ * Do NOT re-create Taylor/Jordan/Casey after ops delete them — that made Remove look broken.
+ */
 async function ensureDemoWrapstars(existing: WrapStar[]): Promise<WrapStar[]> {
-  const byId = new Map(existing.map((d) => [d.id, d]));
-  let changed = false;
-  for (const demo of DEFAULT_WRAPSTARS) {
-    if (!byId.has(demo.id)) {
-      byId.set(demo.id, demo);
-      changed = true;
-    }
-  }
-  if (!changed) return existing;
+  if (existing.length > 0) return existing;
 
-  const next = [...byId.values()].sort((a, b) => a.allocationRank - b.allocationRank);
   const col = trackingWrapstarsCollection();
   if (col) {
-    for (const demo of DEFAULT_WRAPSTARS) {
-      const doc = await col.doc(demo.id).get();
-      if (!doc.exists) await col.doc(demo.id).set(demo);
+    const batch = getFirestoreDb()?.batch();
+    if (batch) {
+      for (const demo of DEFAULT_WRAPSTARS) {
+        batch.set(col.doc(demo.id), demo);
+      }
+      await batch.commit();
+    } else {
+      for (const demo of DEFAULT_WRAPSTARS) {
+        await col.doc(demo.id).set(demo);
+      }
     }
     const snap = await col.get();
     return snap.docs
@@ -190,8 +191,9 @@ async function ensureDemoWrapstars(existing: WrapStar[]): Promise<WrapStar[]> {
       .filter((x): x is WrapStar => !!x)
       .sort((a, b) => a.allocationRank - b.allocationRank);
   }
-  await writeWrapstarsFile(next);
-  return next;
+
+  await writeWrapstarsFile(DEFAULT_WRAPSTARS);
+  return [...DEFAULT_WRAPSTARS];
 }
 
 export async function listRegisteredWrapstars(): Promise<WrapStar[]> {

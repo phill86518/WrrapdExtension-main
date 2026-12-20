@@ -78,24 +78,21 @@ async function readLocal(): Promise<WrapRider[]> {
   }
 }
 
+/**
+ * Seed demo WrapRiders only when the roster is empty.
+ * Do not re-create Alex after ops delete them.
+ */
 export async function ensureDemoWrapriders(): Promise<WrapRider[]> {
   const existing = await listWrapridersRaw();
-  const byId = new Map(existing.map((d) => [d.id, d]));
-  let changed = false;
-  for (const demo of DEFAULT_WRAPRIDERS) {
-    if (!byId.has(demo.id)) {
-      byId.set(demo.id, demo);
-      changed = true;
-    }
+  if (existing.length > 0) {
+    return existing.sort((a, b) => a.name.localeCompare(b.name));
   }
-  const next = [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
-  if (!changed && existing.length > 0) return next;
 
+  const next = [...DEFAULT_WRAPRIDERS].sort((a, b) => a.name.localeCompare(b.name));
   const col = trackingWrapridersCollection();
   if (col) {
     for (const demo of DEFAULT_WRAPRIDERS) {
-      const doc = await col.doc(demo.id).get();
-      if (!doc.exists) await col.doc(demo.id).set(demo);
+      await col.doc(demo.id).set(demo);
     }
     const snap = await col.get();
     return snap.docs
@@ -104,7 +101,7 @@ export async function ensureDemoWrapriders(): Promise<WrapRider[]> {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  if (changed || existing.length === 0) await writeFile(next);
+  await writeFile(next);
   return next;
 }
 
@@ -269,9 +266,6 @@ export async function deleteWraprider(
   const all = await listWrapriders();
   const found = all.find((d) => d.id === wrapriderId);
   if (!found) return { ok: false, error: "WrapRider not found." };
-  if (found.id === DEMO_EMPLOYEE_IDS.wrapriderAlex) {
-    return { ok: false, error: "Demo WrapRider is protected." };
-  }
   const col = trackingWrapridersCollection();
   if (col) {
     await col.doc(wrapriderId).delete();

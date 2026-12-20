@@ -43,11 +43,15 @@ async function deleteAction(formData: FormData) {
   if (!session || session.role !== "admin") return;
   const id = String(formData.get("wrapstarId") || "");
   const res = await deleteWrapstar(id);
-  if (res.ok) await unassignDeletedWrapstarOrders(id);
+  if (!res.ok) {
+    redirect(`/admin/wrapstars?error=${encodeURIComponent(res.error)}`);
+  }
+  await unassignDeletedWrapstarOrders(id);
   await trySyncRosterPrinterSites(`delete ${id}`);
   revalidatePath("/admin/wrapstars");
   revalidatePath("/admin/orders");
   revalidatePath("/admin/printer-coverage");
+  redirect("/admin/wrapstars?removed=1");
 }
 
 async function statusAction(formData: FormData) {
@@ -78,10 +82,18 @@ async function forceDatesAction(formData: FormData) {
   revalidatePath("/admin/wrapstars");
 }
 
-export default async function AdminWrapstarsPage() {
+export default async function AdminWrapstarsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const session = await getSession();
   if (!session || session.role !== "admin") notFound();
   // Note: hire applicants live under /admin/applications — this page is the live ops roster only.
+
+  const sp = searchParams ? await searchParams : {};
+  const errorMsg = typeof sp.error === "string" ? sp.error : "";
+  const removedOk = sp.removed === "1" || sp.removed === "true";
 
   const [wrapstars, profiles, allEarnings] = await Promise.all([
     listWrapstarsOpsExclusive(),
@@ -115,6 +127,14 @@ export default async function AdminWrapstarsPage() {
           Tax forms
         </Link>
       </div>
+      {errorMsg ? (
+        <p className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-900">{errorMsg}</p>
+      ) : null}
+      {removedOk ? (
+        <p className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+          WrapStar removed.
+        </p>
+      ) : null}
       <p className="mt-1 text-sm text-slate-600">
         Live ops roster for <strong>wrap-only</strong> WrapStars. Wrap + deliver people are on{" "}
         <Link href="/admin/wrapriders" className="font-medium text-amber-800 underline">
@@ -256,7 +276,7 @@ export default async function AdminWrapstarsPage() {
                       <form action={deleteAction} className="mt-2 space-y-1">
                         <input type="hidden" name="wrapstarId" value={w.id} />
                         <p className="text-[11px] text-slate-600">
-                          Removes {w.name} from Command Center. Reassign their open orders first.
+                          Removes {w.name} from Command Center. Any leftover assignments are cleared.
                         </p>
                         <button type="submit" className="rounded bg-rose-700 px-2 py-1 text-xs font-bold text-white">
                           Yes, remove

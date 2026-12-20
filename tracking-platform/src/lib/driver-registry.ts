@@ -102,25 +102,21 @@ async function readLocal(): Promise<DeliveryDriver[]> {
   }
 }
 
-/** Ensure demo JoyRiders exist (idempotent). */
+/**
+ * Seed demo JoyRiders only when the roster is empty.
+ * Do not re-create Devon/Morgan/Riley after ops delete them.
+ */
 export async function ensureDemoDeliveryDrivers(): Promise<DeliveryDriver[]> {
   const existing = await listDeliveryDriversRaw();
-  const byId = new Map(existing.map((d) => [d.id, d]));
-  let changed = false;
-  for (const demo of DEFAULT_DELIVERY_DRIVERS) {
-    if (!byId.has(demo.id)) {
-      byId.set(demo.id, demo);
-      changed = true;
-    }
+  if (existing.length > 0) {
+    return existing.sort((a, b) => a.name.localeCompare(b.name));
   }
-  const next = [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
-  if (!changed && existing.length > 0) return next;
 
+  const next = [...DEFAULT_DELIVERY_DRIVERS].sort((a, b) => a.name.localeCompare(b.name));
   const col = trackingDeliveryDriversCollection();
   if (col) {
     for (const demo of DEFAULT_DELIVERY_DRIVERS) {
-      const doc = await col.doc(demo.id).get();
-      if (!doc.exists) await col.doc(demo.id).set(demo);
+      await col.doc(demo.id).set(demo);
     }
     const snap = await col.get();
     return snap.docs
@@ -129,7 +125,7 @@ export async function ensureDemoDeliveryDrivers(): Promise<DeliveryDriver[]> {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  if (changed || existing.length === 0) await writeFile(next);
+  await writeFile(next);
   return next;
 }
 
@@ -284,12 +280,6 @@ export async function updateDeliveryDriver(
 export async function deleteDeliveryDriver(
   driverId: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (
-    driverId === DEMO_EMPLOYEE_IDS.driverDevon ||
-    driverId === DEMO_EMPLOYEE_IDS.driverMorgan
-  ) {
-    return { ok: false, error: "Demo JoyRiders cannot be deleted." };
-  }
   const all = await listDeliveryDrivers();
   if (!all.some((d) => d.id === driverId)) return { ok: false, error: "JoyRider not found." };
   const next = all.filter((d) => d.id !== driverId);

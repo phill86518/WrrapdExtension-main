@@ -188,7 +188,7 @@ export default async function AdminWrapridersPage() {
                         <summary className="cursor-pointer text-xs font-semibold text-rose-800">Remove WrapRider</summary>
                         <form action={deleteAction} className="mt-2 space-y-1">
                           <input type="hidden" name="wrapriderId" value={w.id} />
-                          <p className="text-[11px] text-slate-600">Reassign their open orders first.</p>
+                          <p className="text-[11px] text-slate-600">Removes them from Command Center.</p>
                           <button type="submit" className="rounded bg-rose-700 px-2 py-1 text-xs font-bold text-white">
                             Yes, remove
                           </button>
