@@ -8,6 +8,7 @@
  * Routes (namespace wrrapd/v1):
  *   GET  /applications
  *   GET  /applications/{id}
+ *   DELETE /applications/{id}  (permanent; blocked when status is active)
  *   POST /applications/{id}/action  { action, adminNotes?, rejectReason? }
  *
  * @package WrrapdWrapStars
@@ -464,9 +465,16 @@ function wrrapd_wrapstars_ops_register_rest_routes() {
 		'wrrapd/v1',
 		'/applications/(?P<id>\d+)',
 		array(
-			'methods'             => 'GET',
-			'callback'            => 'wrrapd_wrapstars_ops_get_application',
-			'permission_callback' => 'wrrapd_wrapstars_ops_api_permission',
+			array(
+				'methods'             => 'GET',
+				'callback'            => 'wrrapd_wrapstars_ops_get_application',
+				'permission_callback' => 'wrrapd_wrapstars_ops_api_permission',
+			),
+			array(
+				'methods'             => 'DELETE',
+				'callback'            => 'wrrapd_wrapstars_ops_delete_application',
+				'permission_callback' => 'wrrapd_wrapstars_ops_api_permission',
+			),
 		)
 	);
 	register_rest_route(
@@ -1045,6 +1053,34 @@ function wrrapd_wrapstars_ops_get_application( $request ) {
 		return new WP_Error( 'not_found', 'Application not found.', array( 'status' => 404 ) );
 	}
 	return new WP_REST_Response( array( 'ok' => true, 'application' => $row ), 200 );
+}
+
+/**
+ * Permanently delete a WrapStar application CPT (duplicates / unused rows).
+ * Active hires cannot be deleted from here — use Suspend instead.
+ *
+ * @param WP_REST_Request $request Request.
+ * @return WP_REST_Response|WP_Error
+ */
+function wrrapd_wrapstars_ops_delete_application( $request ) {
+	$id   = (int) $request['id'];
+	$post = get_post( $id );
+	if ( ! $post || $post->post_type !== WRRAPD_WRAPSTARS_CPT ) {
+		return new WP_Error( 'not_found', 'Application not found.', array( 'status' => 404 ) );
+	}
+	$status = (string) wrrapd_wrapstars_get_meta( $id, 'status' );
+	if ( $status === 'active' ) {
+		return new WP_Error(
+			'forbidden',
+			'Active applications cannot be deleted. Suspend the contractor instead, or delete only duplicate / unused rows.',
+			array( 'status' => 400 )
+		);
+	}
+	$deleted = wp_delete_post( $id, true );
+	if ( ! $deleted ) {
+		return new WP_Error( 'delete_failed', 'Could not delete application.', array( 'status' => 500 ) );
+	}
+	return new WP_REST_Response( array( 'ok' => true, 'deleted' => $id ), 200 );
 }
 
 /**

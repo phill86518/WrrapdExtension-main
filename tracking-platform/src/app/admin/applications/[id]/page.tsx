@@ -22,9 +22,11 @@ import { syncActivatedApplicationToOpsRoster } from "@/lib/sync-activated-wrapst
 import { syncActivatedApplicationToDriverRoster } from "@/lib/sync-activated-driver";
 import { syncActivatedApplicationToWrapriderRoster } from "@/lib/sync-activated-wraprider";
 import { ApplicationReviewActions } from "@/components/application-review-actions";
+import { DeleteApplicationButton } from "@/components/delete-application-button";
 import { hireRoleLabel, onboardingStepLabels, type HireRole } from "@/lib/role-labels";
 import { formatDateTimeNy } from "@/lib/ny-date";
 import { hireTimelineRows } from "@/lib/hire-timeline";
+import { deleteApplicationAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -772,6 +774,22 @@ export default async function AdminApplicationDetailPage({
         interviewResentAt={app.interviewResentAt || ""}
         interviewScheduleUrl={app.interviewScheduleUrl || ""}
       />
+
+      <section className="mt-6 rounded-xl border border-rose-200 bg-rose-50/60 p-4">
+        <h2 className="text-sm font-semibold text-rose-900">Delete application</h2>
+        <p className="mt-1 text-xs text-rose-800/80">
+          Use this for duplicate or unused applications. Active contractors cannot be deleted here.
+        </p>
+        <div className="mt-3">
+          <DeleteApplicationButton
+            action={deleteApplicationAction}
+            appId={app.id}
+            role={role}
+            status={app.status}
+            name={app.fullName || app.email}
+          />
+        </div>
+      </section>
     </div>
   );
 }

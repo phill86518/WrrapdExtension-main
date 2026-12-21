@@ -210,6 +210,16 @@ export async function getWrapstarApplication(id: number): Promise<WrapstarApplic
   return body.application as WrapstarApplication;
 }
 
+/** Permanently delete a WrapStar application (duplicates). Active rows are rejected by WordPress. */
+export async function deleteWrapstarApplication(id: number): Promise<void> {
+  const r = await fetch(`${wpBase()}/wp-json/wrrapd/v1/applications/${id}`, {
+    method: "DELETE",
+    headers: opsHeaders(),
+    cache: "no-store",
+  });
+  await parseJson(r);
+}
+
 export type ApplicationAction =
   | "interview"
   | "resend_interview"

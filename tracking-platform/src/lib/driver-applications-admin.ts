@@ -184,6 +184,16 @@ export async function getDriverApplication(id: number): Promise<DriverApplicatio
   return { ...(body.application as DriverApplication), applicationType: "driver" };
 }
 
+/** Permanently delete a JoyRider application (duplicates). Active rows are rejected by WordPress. */
+export async function deleteDriverApplication(id: number): Promise<void> {
+  const r = await fetch(`${wpBase()}/wp-json/wrrapd/v1/driver-applications/${id}`, {
+    method: "DELETE",
+    headers: opsHeaders(),
+    cache: "no-store",
+  });
+  await parseJson(r);
+}
+
 export async function runDriverApplicationAction(
   id: number,
   action: ApplicationAction,

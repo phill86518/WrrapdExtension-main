@@ -14,6 +14,8 @@ import {
 } from "@/lib/role-labels";
 import { formatDateTimeNy } from "@/lib/ny-date";
 import { latestHireAction } from "@/lib/hire-timeline";
+import { DeleteApplicationButton } from "@/components/delete-application-button";
+import { deleteApplicationAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -97,6 +99,8 @@ export default async function AdminApplicationsPage({
   const status = pick(sp.status) || "all";
   const role = pick(sp.role) || "all";
   const q = (pick(sp.q) || "").trim();
+  const deletedOk = pick(sp.deleted) === "1";
+  const flashError = pick(sp.error) || "";
 
   let apps: Row[] = [];
   let error: string | null = null;
@@ -251,8 +255,19 @@ export default async function AdminApplicationsPage({
         <Link href="/admin/wrapriders" className="font-medium text-amber-800 underline">
           WrapRiders
         </Link>{" "}
-        board — not WrapStars or JoyRiders.
+        board — not WrapStars or JoyRiders. Use <strong>Delete</strong> to clear duplicate
+        applications (active hires cannot be deleted).
       </p>
+      {deletedOk ? (
+        <p className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+          Application deleted.
+        </p>
+      ) : null}
+      {flashError ? (
+        <p className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-900">
+          {flashError}
+        </p>
+      ) : null}
 
       <form className="mt-4 flex flex-wrap items-end gap-2" method="get">
         <input type="hidden" name="status" value={status} />
@@ -347,12 +362,13 @@ export default async function AdminApplicationsPage({
                 <th className="px-3 py-2">Submitted</th>
                 <th className="px-3 py-2">Approved</th>
                 <th className="px-3 py-2">Latest action</th>
+                <th className="px-3 py-2">Actions</th>
               </tr>
             </thead>
             <tbody>
               {apps.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-3 py-8 text-center text-slate-500">
+                  <td colSpan={9} className="px-3 py-8 text-center text-slate-500">
                     No applications in this view. Try <strong>All</strong>, clear search, or confirm
                     the WordPress JoyRider / WrapRider routes are deployed if filtering{" "}
                     {JOYRIDER_LABEL_PLURAL} or {WRAPRIDER_LABEL_PLURAL}.
@@ -434,6 +450,16 @@ export default async function AdminApplicationsPage({
                       ) : (
                         "—"
                       )}
+                    </td>
+                    <td className="px-3 py-3">
+                      <DeleteApplicationButton
+                        action={deleteApplicationAction}
+                        appId={a.id}
+                        role={a.role}
+                        status={a.status}
+                        name={a.fullName || a.email}
+                        compact
+                      />
                     </td>
                   </tr>
                   );

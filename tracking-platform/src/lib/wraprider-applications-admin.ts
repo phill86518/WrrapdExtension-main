@@ -215,6 +215,16 @@ export async function getWrapriderApplication(id: number): Promise<WrapriderAppl
   return tag(body.application as WrapriderApplication);
 }
 
+/** Permanently delete a WrapRider application (duplicates). Active rows are rejected by WordPress. */
+export async function deleteWrapriderApplication(id: number): Promise<void> {
+  const r = await fetch(`${wpBase()}/wp-json/wrrapd/v1/wraprider-applications/${id}`, {
+    method: "DELETE",
+    headers: opsHeaders(),
+    cache: "no-store",
+  });
+  await parseJson(r);
+}
+
 export async function runWrapriderApplicationAction(
   id: number,
   action: ApplicationAction,
