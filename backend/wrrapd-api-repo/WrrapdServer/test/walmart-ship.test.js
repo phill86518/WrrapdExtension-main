@@ -31,13 +31,32 @@ test('walmart keeps the page date when the shopper set a different ZIP (no cart 
     assert.equal(ship.choicePrompt, '');
 });
 
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** A calendar day ahead of today, matching the local clock the date parser uses. */
+function ahead(days) {
+    const now = new Date();
+    const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
+    const month = dt.getMonth() + 1;
+    const day = dt.getDate();
+    return {
+        month: MONTH_NAMES[dt.getMonth()],
+        day,
+        ymd: `${dt.getFullYear()}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+    };
+}
+
 test('a delivery range uses the later day, and each page keeps its own date', () => {
-    // Month/day strings without a year roll forward when the day is already past —
-    // use mid-December so this stays stable through late October / November.
-    const range = reader.standardFromPage('<p>Arrives between Mon, Dec 14 and Tue, Dec 15</p>', 1000);
-    assert.equal(range.arrivalDate, '2026-12-15');
-    const one = reader.standardFromPage('<p>Get it by Wednesday, December 21</p>', 1000);
-    assert.equal(one.arrivalDate, '2026-12-21');
+    const start = ahead(10);
+    const end = ahead(12);
+    const range = reader.standardFromPage(
+        `<p>Arrives between Mon, ${start.month} ${start.day} and Tue, ${end.month} ${end.day}</p>`,
+        1000,
+    );
+    assert.equal(range.arrivalDate, end.ymd);
+    const one = ahead(20);
+    const single = reader.standardFromPage(`<p>Get it by Wednesday, ${one.month} ${one.day}</p>`, 1000);
+    assert.equal(single.arrivalDate, one.ymd);
 });
 
 test('a page that ships to a different ZIP is refused', () => {
@@ -106,9 +125,11 @@ test('best buy uses the standard date for the giftee ZIP and skips express', () 
 });
 
 test('a dashed arrival window uses the last day', () => {
-    const html = '<p>Shipping Arrives Mon, Dec 14 - Fri, Dec 18 Free With a $49 Total Purchase</p>';
+    const start = ahead(8);
+    const end = ahead(11);
+    const html = `<p>Shipping Arrives Mon, ${start.month} ${start.day} - Fri, ${end.month} ${end.day} Free With a $49 Total Purchase</p>`;
     const ship = reader.standardFromPage(html, 4799);
-    assert.equal(ship.arrivalDate, '2026-12-18');
+    assert.equal(ship.arrivalDate, end.ymd);
 });
 
 test('best buy under $35 uses $5.99 when the page has no price', () => {
