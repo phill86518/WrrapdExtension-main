@@ -121,6 +121,13 @@ const ZIP3_RANGES: ZipRange[] = [
   { lo: 200, hi: 205, state: "MD" },
 ];
 
+/** Command Center: never show OTHER — use ZIP when the stored state is the old catch-all. */
+export function displayApplicationState(state: string | undefined, postalCode: string | undefined): string {
+  const s = (state || "").trim().toUpperCase();
+  if (s && s !== "OTHER") return s;
+  return stateAbbrFromZip(postalCode || "") || "";
+}
+
 /** Resolve USPS state abbreviation from a 5-digit ZIP. */
 export function stateAbbrFromZip(postalCode: string): string | null {
   const zip = postalCode.replace(/\D/g, "").slice(0, 5);

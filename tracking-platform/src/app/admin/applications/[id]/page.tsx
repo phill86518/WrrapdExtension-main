@@ -27,6 +27,7 @@ import { hireRoleLabel, onboardingStepLabels, type HireRole } from "@/lib/role-l
 import { formatDateTimeNy } from "@/lib/ny-date";
 import { hireTimelineRows } from "@/lib/hire-timeline";
 import { deleteApplicationAction } from "../actions";
+import { displayApplicationState } from "@/lib/us-state-codes";
 
 export const dynamic = "force-dynamic";
 
@@ -424,7 +425,7 @@ export default async function AdminApplicationDetailPage({
             {app.addressLine1}
             {app.addressLine2 ? `, ${app.addressLine2}` : ""}
             <br />
-            {app.city}, {app.state} {app.postalCode}
+            {app.city}, {displayApplicationState(app.state, app.postalCode)} {app.postalCode}
           </p>
         </section>
         <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">

@@ -143,8 +143,13 @@ function wrrapd_wrapstars_process_profile_save() {
 	wrrapd_wrapstars_set_meta( $app->ID, 'address_line1', sanitize_text_field( wp_unslash( $_POST['address_line1'] ?? '' ) ) );
 	wrrapd_wrapstars_set_meta( $app->ID, 'address_line2', sanitize_text_field( wp_unslash( $_POST['address_line2'] ?? '' ) ) );
 	wrrapd_wrapstars_set_meta( $app->ID, 'city', sanitize_text_field( wp_unslash( $_POST['city'] ?? '' ) ) );
-	wrrapd_wrapstars_set_meta( $app->ID, 'state', strtoupper( sanitize_text_field( wp_unslash( $_POST['state'] ?? '' ) ) ) );
-	wrrapd_wrapstars_set_meta( $app->ID, 'postal_code', sanitize_text_field( wp_unslash( $_POST['postal_code'] ?? '' ) ) );
+	$pf_zip = sanitize_text_field( wp_unslash( $_POST['postal_code'] ?? '' ) );
+	$pf_state = wrrapd_wrapstars_normalize_application_state(
+		strtoupper( sanitize_text_field( wp_unslash( $_POST['state'] ?? '' ) ) ),
+		$pf_zip
+	);
+	wrrapd_wrapstars_set_meta( $app->ID, 'state', $pf_state );
+	wrrapd_wrapstars_set_meta( $app->ID, 'postal_code', $pf_zip );
 	wrrapd_wrapstars_set_meta( $app->ID, 'profile_updated_at', gmdate( 'c' ) );
 
 	// Keep the WordPress account email in step so login keeps working.
@@ -402,7 +407,7 @@ function wrrapd_wrapstars_shortcode_profile() {
 					<?php if ( $status === 'approved' && $total > 0 ) : ?>
 						<div><dt>Onboarding</dt><dd><?php echo esc_html( $done . ' of ' . $total ); ?> steps complete · <a href="<?php echo esc_url( wrrapd_wrapstars_pros_url( '/onboarding/' ) ); ?>">Continue</a></dd></div>
 					<?php endif; ?>
-					<div><dt>Home base</dt><dd><?php echo esc_html( trim( wrrapd_wrapstars_get_meta( $id, 'city' ) . ', ' . wrrapd_wrapstars_get_meta( $id, 'state' ) . ' ' . wrrapd_wrapstars_get_meta( $id, 'postal_code' ) ) ); ?></dd></div>
+					<div><dt>Home base</dt><dd><?php echo esc_html( trim( wrrapd_wrapstars_get_meta( $id, 'city' ) . ', ' . wrrapd_wrapstars_normalize_application_state( wrrapd_wrapstars_get_meta( $id, 'state' ), wrrapd_wrapstars_get_meta( $id, 'postal_code' ) ) . ' ' . wrrapd_wrapstars_get_meta( $id, 'postal_code' ) ) ); ?></dd></div>
 					<?php if ( $workspace_addr !== '' ) : ?><div><dt>Wrapping location</dt><dd><?php echo nl2br( esc_html( $workspace_addr ) ); ?></dd></div><?php endif; ?>
 					<?php if ( $window_text ) : ?><div><dt>Handoff windows</dt><dd><?php echo esc_html( implode( ', ', $window_text ) ); ?></dd></div><?php endif; ?>
 					<?php if ( $printer === 'yes' ) : ?><div><dt>Custom print</dt><dd>Large-format printer<?php echo $printer_size !== '' ? ' (' . esc_html( $printer_size ) . ')' : ''; ?></dd></div><?php endif; ?>
@@ -494,7 +499,7 @@ function wrrapd_wrapstars_shortcode_profile() {
 						<label for="pf-state">State<?php echo wrrapd_wrapstars_apply_required_mark(); ?></label>
 						<select id="pf-state" name="state" required>
 							<?php
-							$cur = wrrapd_wrapstars_get_meta( $id, 'state' );
+							$cur = wrrapd_wrapstars_normalize_application_state( wrrapd_wrapstars_get_meta( $id, 'state' ), wrrapd_wrapstars_get_meta( $id, 'postal_code' ) );
 							foreach ( wrrapd_wrapstars_apply_state_options() as $value => $label ) :
 								if ( $value === '' ) {
 									continue;

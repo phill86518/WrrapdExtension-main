@@ -83,15 +83,119 @@ function wrrapd_wrapstars_printer_size_options() {
 	);
 }
 
+/**
+ * USPS ZIP3 → state abbreviation. Used when a stored application still says OTHER.
+ *
+ * @param string $zip ZIP.
+ * @return string Two-letter state or empty.
+ */
+function wrrapd_wrapstars_state_from_zip( $zip ) {
+	$digits = preg_replace( '/\D+/', '', (string) $zip );
+	if ( strlen( $digits ) < 3 ) {
+		return '';
+	}
+	$z3 = (int) substr( $digits, 0, 3 );
+	$ranges = array(
+		array( 995, 999, 'AK' ), array( 350, 369, 'AL' ), array( 716, 729, 'AR' ),
+		array( 850, 865, 'AZ' ), array( 900, 961, 'CA' ), array( 800, 816, 'CO' ),
+		array( 60, 69, 'CT' ), array( 200, 205, 'DC' ), array( 197, 199, 'DE' ),
+		array( 320, 349, 'FL' ), array( 300, 319, 'GA' ), array( 398, 399, 'GA' ),
+		array( 967, 968, 'HI' ), array( 500, 528, 'IA' ), array( 832, 838, 'ID' ),
+		array( 600, 629, 'IL' ), array( 460, 479, 'IN' ), array( 660, 679, 'KS' ),
+		array( 400, 427, 'KY' ), array( 700, 715, 'LA' ), array( 10, 27, 'MA' ),
+		array( 55, 55, 'MA' ), array( 206, 219, 'MD' ), array( 39, 49, 'ME' ),
+		array( 480, 499, 'MI' ), array( 550, 567, 'MN' ), array( 630, 658, 'MO' ),
+		array( 386, 397, 'MS' ), array( 590, 599, 'MT' ), array( 270, 289, 'NC' ),
+		array( 580, 588, 'ND' ), array( 680, 693, 'NE' ), array( 30, 38, 'NH' ),
+		array( 70, 89, 'NJ' ), array( 870, 884, 'NM' ), array( 889, 898, 'NV' ),
+		array( 100, 149, 'NY' ), array( 430, 459, 'OH' ), array( 730, 749, 'OK' ),
+		array( 970, 979, 'OR' ), array( 150, 196, 'PA' ), array( 28, 29, 'RI' ),
+		array( 290, 299, 'SC' ), array( 570, 577, 'SD' ), array( 370, 385, 'TN' ),
+		array( 750, 799, 'TX' ), array( 885, 885, 'TX' ), array( 840, 847, 'UT' ),
+		array( 220, 246, 'VA' ), array( 50, 54, 'VT' ), array( 56, 59, 'VT' ),
+		array( 980, 994, 'WA' ), array( 530, 549, 'WI' ), array( 247, 268, 'WV' ),
+		array( 820, 831, 'WY' ),
+	);
+	foreach ( $ranges as $r ) {
+		if ( $z3 >= $r[0] && $z3 <= $r[1] ) {
+			return $r[2];
+		}
+	}
+	return '';
+}
+
+/**
+ * Never persist or show OTHER — resolve from ZIP when needed.
+ *
+ * @param string $state Stored or posted state.
+ * @param string $zip   ZIP.
+ * @return string
+ */
+function wrrapd_wrapstars_normalize_application_state( $state, $zip = '' ) {
+	$state = strtoupper( trim( (string) $state ) );
+	$opts  = wrrapd_wrapstars_apply_state_options();
+	if ( $state !== '' && $state !== 'OTHER' && isset( $opts[ $state ] ) ) {
+		return $state;
+	}
+	$from_zip = wrrapd_wrapstars_state_from_zip( $zip );
+	return $from_zip !== '' ? $from_zip : '';
+}
+
 /** @return array<string, string> */
 function wrrapd_wrapstars_apply_state_options() {
 	return array(
-		''      => 'Select…',
-		'AL'    => 'Alabama',
-		'SC'    => 'South Carolina',
-		'NC'    => 'North Carolina',
-		'TN'    => 'Tennessee',
-		'OTHER' => 'Other',
+		''   => 'Select…',
+		'AL' => 'Alabama',
+		'AK' => 'Alaska',
+		'AZ' => 'Arizona',
+		'AR' => 'Arkansas',
+		'CA' => 'California',
+		'CO' => 'Colorado',
+		'CT' => 'Connecticut',
+		'DE' => 'Delaware',
+		'DC' => 'District of Columbia',
+		'FL' => 'Florida',
+		'GA' => 'Georgia',
+		'HI' => 'Hawaii',
+		'ID' => 'Idaho',
+		'IL' => 'Illinois',
+		'IN' => 'Indiana',
+		'IA' => 'Iowa',
+		'KS' => 'Kansas',
+		'KY' => 'Kentucky',
+		'LA' => 'Louisiana',
+		'ME' => 'Maine',
+		'MD' => 'Maryland',
+		'MA' => 'Massachusetts',
+		'MI' => 'Michigan',
+		'MN' => 'Minnesota',
+		'MS' => 'Mississippi',
+		'MO' => 'Missouri',
+		'MT' => 'Montana',
+		'NE' => 'Nebraska',
+		'NV' => 'Nevada',
+		'NH' => 'New Hampshire',
+		'NJ' => 'New Jersey',
+		'NM' => 'New Mexico',
+		'NY' => 'New York',
+		'NC' => 'North Carolina',
+		'ND' => 'North Dakota',
+		'OH' => 'Ohio',
+		'OK' => 'Oklahoma',
+		'OR' => 'Oregon',
+		'PA' => 'Pennsylvania',
+		'RI' => 'Rhode Island',
+		'SC' => 'South Carolina',
+		'SD' => 'South Dakota',
+		'TN' => 'Tennessee',
+		'TX' => 'Texas',
+		'UT' => 'Utah',
+		'VT' => 'Vermont',
+		'VA' => 'Virginia',
+		'WA' => 'Washington',
+		'WV' => 'West Virginia',
+		'WI' => 'Wisconsin',
+		'WY' => 'Wyoming',
 	);
 }
 
@@ -414,6 +518,7 @@ function wrrapd_wrapstars_process_application() {
 	$city         = sanitize_text_field( wp_unslash( $_POST['city'] ?? '' ) );
 	$state        = strtoupper( sanitize_text_field( wp_unslash( $_POST['state'] ?? '' ) ) );
 	$zip          = sanitize_text_field( wp_unslash( $_POST['postal_code'] ?? '' ) );
+	$state        = wrrapd_wrapstars_normalize_application_state( $state, $zip );
 	$has_vehicle  = sanitize_text_field( wp_unslash( $_POST['has_vehicle'] ?? '' ) );
 	$can_deliver  = sanitize_text_field( wp_unslash( $_POST['can_deliver'] ?? '' ) );
 	$delivery_max_distance = sanitize_text_field( wp_unslash( $_POST['delivery_max_distance'] ?? '' ) );
@@ -1004,7 +1109,10 @@ function wrrapd_wrapstars_render_admin_application_card( $id ) {
 		echo ', ' . esc_html( $addr2 );
 	}
 	echo ', ' . esc_html( wrrapd_wrapstars_get_meta( $id, 'city' ) ) . ', ';
-	$st = wrrapd_wrapstars_get_meta( $id, 'state' );
+	$st = wrrapd_wrapstars_normalize_application_state(
+		wrrapd_wrapstars_get_meta( $id, 'state' ),
+		wrrapd_wrapstars_get_meta( $id, 'postal_code' )
+	);
 	echo esc_html( $state_labels[ $st ] ?? $st ) . ' ' . esc_html( wrrapd_wrapstars_get_meta( $id, 'postal_code' ) ) . '</p>';
 
 	echo '<h3>Setup</h3><p>Custom print: ' . esc_html( wrrapd_wrapstars_get_meta( $id, 'has_large_format_printer' ) ?: '—' );

@@ -929,8 +929,12 @@ function wrrapd_wrapriders_process_profile_save() {
 	wrrapd_wrapriders_set_meta( $app->ID, 'address_line1', sanitize_text_field( wp_unslash( $_POST['address_line1'] ?? '' ) ) );
 	wrrapd_wrapriders_set_meta( $app->ID, 'address_line2', sanitize_text_field( wp_unslash( $_POST['address_line2'] ?? '' ) ) );
 	wrrapd_wrapriders_set_meta( $app->ID, 'city', sanitize_text_field( wp_unslash( $_POST['city'] ?? '' ) ) );
-	wrrapd_wrapriders_set_meta( $app->ID, 'state', strtoupper( sanitize_text_field( wp_unslash( $_POST['state'] ?? '' ) ) ) );
-	wrrapd_wrapriders_set_meta( $app->ID, 'postal_code', sanitize_text_field( wp_unslash( $_POST['postal_code'] ?? '' ) ) );
+	$pf_zip = sanitize_text_field( wp_unslash( $_POST['postal_code'] ?? '' ) );
+	$pf_state = function_exists( 'wrrapd_wrapriders_normalize_application_state' )
+		? wrrapd_wrapriders_normalize_application_state( strtoupper( sanitize_text_field( wp_unslash( $_POST['state'] ?? '' ) ) ), $pf_zip )
+		: strtoupper( sanitize_text_field( wp_unslash( $_POST['state'] ?? '' ) ) );
+	wrrapd_wrapriders_set_meta( $app->ID, 'state', $pf_state );
+	wrrapd_wrapriders_set_meta( $app->ID, 'postal_code', $pf_zip );
 	wrrapd_wrapriders_set_meta( $app->ID, 'vehicle_type', sanitize_text_field( wp_unslash( $_POST['vehicle_type'] ?? '' ) ) );
 	wrrapd_wrapriders_set_meta( $app->ID, 'profile_updated_at', gmdate( 'c' ) );
 	$user = get_userdata( $user_id );
@@ -2288,7 +2292,12 @@ function wrrapd_wrapriders_shortcode_profile() {
 					<div class="ws-field"><label for="wrp-state">State</label>
 						<?php if ( function_exists( 'wrrapd_wrapriders_apply_state_options' ) ) : ?>
 							<select id="wrp-state" name="state" required>
-								<?php $cur = wrrapd_wrapriders_get_meta( $id, 'state' ); ?>
+								<?php
+								$cur = wrrapd_wrapriders_get_meta( $id, 'state' );
+								if ( function_exists( 'wrrapd_wrapriders_normalize_application_state' ) ) {
+									$cur = wrrapd_wrapriders_normalize_application_state( $cur, wrrapd_wrapriders_get_meta( $id, 'postal_code' ) );
+								}
+								?>
 								<?php foreach ( wrrapd_wrapriders_apply_state_options() as $value => $label ) : ?>
 									<?php if ( $value === '' ) { continue; } ?>
 									<option value="<?php echo esc_attr( $value ); ?>" <?php selected( $cur, $value ); ?>><?php echo esc_html( $label ); ?></option>

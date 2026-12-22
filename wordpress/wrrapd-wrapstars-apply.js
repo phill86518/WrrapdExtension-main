@@ -161,7 +161,7 @@
 
 	function stateForValidation() {
 		var stateSel = document.getElementById('wrrapd-ws-state');
-		if (!stateSel || !stateSel.value || stateSel.value === 'OTHER') return '';
+		if (!stateSel || !stateSel.value) return '';
 		return stateSel.value;
 	}
 
@@ -451,8 +451,10 @@
 		Array.prototype.forEach.call(stateSel.options, function (opt) {
 			if (opt.value === up) known = true;
 		});
-		stateSel.value = known ? up : 'OTHER';
-		stateSel.dispatchEvent(new Event('change'));
+		if (known) {
+			stateSel.value = up;
+			stateSel.dispatchEvent(new Event('change'));
+		}
 	}
 
 	function parseAddressComponents(components) {

@@ -14,6 +14,7 @@ import {
 } from "@/lib/role-labels";
 import { formatDateTimeNy } from "@/lib/ny-date";
 import { latestHireAction } from "@/lib/hire-timeline";
+import { displayApplicationState } from "@/lib/us-state-codes";
 import { DeleteApplicationButton } from "@/components/delete-application-button";
 import { deleteApplicationAction } from "./actions";
 
@@ -147,7 +148,7 @@ export default async function AdminApplicationsPage({
           fullName: a.fullName,
           email: a.email,
           city: a.city,
-          state: a.state,
+          state: displayApplicationState(a.state, a.postalCode),
           postalCode: a.postalCode,
           status: a.status,
           submittedAt: a.submittedAt,
@@ -173,7 +174,7 @@ export default async function AdminApplicationsPage({
           fullName: a.fullName,
           email: a.email,
           city: a.city,
-          state: a.state,
+          state: displayApplicationState(a.state, a.postalCode),
           postalCode: a.postalCode,
           status: a.status,
           submittedAt: a.submittedAt,
@@ -200,7 +201,7 @@ export default async function AdminApplicationsPage({
           fullName: a.fullName,
           email: a.email,
           city: a.city,
-          state: a.state,
+          state: displayApplicationState(a.state, a.postalCode),
           postalCode: a.postalCode,
           status: a.status,
           submittedAt: a.submittedAt,

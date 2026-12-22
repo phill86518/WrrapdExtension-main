@@ -1792,7 +1792,7 @@ function wrrapd_wrapstars_ajax_validate_address() {
 		'postalCode'           => $zip,
 		'regionCode'           => 'US',
 	);
-	if ( $state !== '' && $state !== 'OTHER' ) {
+	if ( $state !== '' ) {
 		$address_payload['administrativeArea'] = $state;
 	}
 	$response = wp_remote_post(

@@ -880,8 +880,12 @@ function wrrapd_drivers_process_profile_save() {
 	wrrapd_drivers_set_meta( $app->ID, 'address_line1', sanitize_text_field( wp_unslash( $_POST['address_line1'] ?? '' ) ) );
 	wrrapd_drivers_set_meta( $app->ID, 'address_line2', sanitize_text_field( wp_unslash( $_POST['address_line2'] ?? '' ) ) );
 	wrrapd_drivers_set_meta( $app->ID, 'city', sanitize_text_field( wp_unslash( $_POST['city'] ?? '' ) ) );
-	wrrapd_drivers_set_meta( $app->ID, 'state', strtoupper( sanitize_text_field( wp_unslash( $_POST['state'] ?? '' ) ) ) );
-	wrrapd_drivers_set_meta( $app->ID, 'postal_code', sanitize_text_field( wp_unslash( $_POST['postal_code'] ?? '' ) ) );
+	$pf_zip = sanitize_text_field( wp_unslash( $_POST['postal_code'] ?? '' ) );
+	$pf_state = function_exists( 'wrrapd_drivers_normalize_application_state' )
+		? wrrapd_drivers_normalize_application_state( strtoupper( sanitize_text_field( wp_unslash( $_POST['state'] ?? '' ) ) ), $pf_zip )
+		: strtoupper( sanitize_text_field( wp_unslash( $_POST['state'] ?? '' ) ) );
+	wrrapd_drivers_set_meta( $app->ID, 'state', $pf_state );
+	wrrapd_drivers_set_meta( $app->ID, 'postal_code', $pf_zip );
 	wrrapd_drivers_set_meta( $app->ID, 'vehicle_type', sanitize_text_field( wp_unslash( $_POST['vehicle_type'] ?? '' ) ) );
 	wrrapd_drivers_set_meta( $app->ID, 'profile_updated_at', gmdate( 'c' ) );
 	$user = get_userdata( $user_id );
@@ -2089,7 +2093,12 @@ function wrrapd_drivers_shortcode_profile() {
 					<div class="ws-field"><label for="dp-state">State</label>
 						<?php if ( function_exists( 'wrrapd_drivers_apply_state_options' ) ) : ?>
 							<select id="dp-state" name="state" required>
-								<?php $cur = wrrapd_drivers_get_meta( $id, 'state' ); ?>
+								<?php
+								$cur = wrrapd_drivers_get_meta( $id, 'state' );
+								if ( function_exists( 'wrrapd_drivers_normalize_application_state' ) ) {
+									$cur = wrrapd_drivers_normalize_application_state( $cur, wrrapd_drivers_get_meta( $id, 'postal_code' ) );
+								}
+								?>
 								<?php foreach ( wrrapd_drivers_apply_state_options() as $value => $label ) : ?>
 									<?php if ( $value === '' ) { continue; } ?>
 									<option value="<?php echo esc_attr( $value ); ?>" <?php selected( $cur, $value ); ?>><?php echo esc_html( $label ); ?></option>

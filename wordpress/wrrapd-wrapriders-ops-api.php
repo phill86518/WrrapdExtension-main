@@ -573,7 +573,17 @@ function wrrapd_wrapriders_ops_serialize_application( $id ) {
 		'addressLine1'            => wrrapd_wrapriders_get_meta( $id, 'address_line1' ),
 		'addressLine2'            => wrrapd_wrapriders_get_meta( $id, 'address_line2' ),
 		'city'                    => wrrapd_wrapriders_get_meta( $id, 'city' ),
-		'state'                   => wrrapd_wrapriders_get_meta( $id, 'state' ),
+		'state'                   => ( static function () use ( $id ) {
+			$raw = wrrapd_wrapriders_get_meta( $id, 'state' );
+			$zip = wrrapd_wrapriders_get_meta( $id, 'postal_code' );
+			$norm = function_exists( 'wrrapd_wrapriders_normalize_application_state' )
+				? wrrapd_wrapriders_normalize_application_state( $raw, $zip )
+				: strtoupper( (string) $raw );
+			if ( $norm !== '' && strtoupper( (string) $raw ) === 'OTHER' ) {
+				wrrapd_wrapriders_set_meta( $id, 'state', $norm );
+			}
+			return $norm !== '' ? $norm : ( strtoupper( (string) $raw ) === 'OTHER' ? '' : $raw );
+		} )(),
 		'postalCode'              => wrrapd_wrapriders_get_meta( $id, 'postal_code' ),
 		'age21'                   => wrrapd_wrapriders_get_meta( $id, 'age_21' ),
 		'hasValidLicense'         => wrrapd_wrapriders_get_meta( $id, 'has_valid_license' ),
@@ -709,7 +719,33 @@ function wrrapd_wrapriders_ops_register_rest_routes() {
 }
 add_action( 'rest_api_init', 'wrrapd_wrapriders_ops_register_rest_routes' );
 
+function wrrapd_wrapriders_ops_backfill_other_states() {
+	if ( ! function_exists( 'wrrapd_wrapriders_normalize_application_state' ) ) {
+		return;
+	}
+	$posts = get_posts(
+		array(
+			'post_type'      => WRRAPD_WRAPRIDERS_CPT,
+			'posts_per_page' => -1,
+			'post_status'    => 'any',
+			'meta_key'       => '_wrrapd_wr_state',
+			'meta_value'     => 'OTHER',
+			'fields'         => 'ids',
+		)
+	);
+	foreach ( $posts as $id ) {
+		$norm = wrrapd_wrapriders_normalize_application_state(
+			'OTHER',
+			wrrapd_wrapriders_get_meta( $id, 'postal_code' )
+		);
+		if ( $norm !== '' ) {
+			wrrapd_wrapriders_set_meta( $id, 'state', $norm );
+		}
+	}
+}
+
 function wrrapd_wrapriders_ops_list_applications( $request ) {
+	wrrapd_wrapriders_ops_backfill_other_states();
 	$status = sanitize_text_field( (string) $request->get_param( 'status' ) );
 	$q      = strtolower( trim( sanitize_text_field( (string) $request->get_param( 'q' ) ) ) );
 	$meta_query = array();
