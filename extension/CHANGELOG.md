@@ -8,9 +8,24 @@ Build for the store on Windows: `npm run build:store` → upload `extension/wrra
 
 ---
 
-## Next store version (unreleased — no version bump yet)
+## 3.0.16 — ready for Chrome Web Store (Dec 22, 2026)
 
-### One install id per browser (Dec 20, 2026)
+**Upload onto the existing listing** `lobngnjcjeimefihnobdmocicopikoip` (the one with the reviews and users):
+Package tab → **Upload new package** → `extension/wrrapd-extension-store.zip` → Submit for review, and choose
+to publish it yourself after approval. Never use **New item** — that makes a separate extension with no reviews
+and no users. Same permissions as 3.0.15 (`storage`, `declarativeNetRequest`, same hosts), so installed copies
+update silently: no prompt, no reinstall, settings, install id and saved gift choices kept (no storage format
+changes since 3.0.15). Do **not** list retailer brand names in the store description (Keyword Spam).
+
+### A. Updates wait until the shopper is not checking out (Dec 22)
+
+`background.js` registers `chrome.runtime.onUpdateAvailable`, so Chrome holds a newer store version until the
+extension reloads itself. It reloads when no tab on a supported retailer is on a cart / checkout / payment page
+(checked on tab close, page load, and browser start), or after 6 hours regardless so a forgotten cart tab cannot
+block updates. Pending version kept in `chrome.storage.local` (`wrrapdPendingUpdate`). Protects 3.0.16 → later
+updates; the 3.0.15 → 3.0.16 step uses Chrome's normal update (open tabs keep running 3.0.15 until refreshed).
+
+### B. One install id per browser (Dec 20)
 
 **Bug:** on first launch `onInstalled` and the top-level `heartbeat()` in `background.js` both ran before
 storage had an id, so every new install minted **two** ids and sent two or three heartbeats. Command Center
@@ -18,8 +33,23 @@ counted 33 installs for 17 real browsers.
 
 `background.js` now shares one install promise and one heartbeat promise. No new permissions.
 
-Server side (live now, no store upload needed): heartbeats also record OS, browser, and approximate
-city/state/country (raw IP not stored); Command Center hides the duplicate twins and test ids.
+Server side (live already, no store upload needed): heartbeats also record OS, browser, approximate
+city/state/country and the check-in days (raw IP not stored); Command Center → Chrome extension tracker.
+
+### C. Giftee ZIP label (Dec 2)
+
+Dropped "(currently limited to Jacksonville, FL)" from the wrap-modal ZIP label (and matching `/buy` + landings
+copy) as delivery expands beyond Duval. Source: `src/shared/giftee-zip-estimate.js`.
+
+### D. Best Buy: cart stops repainting while Pickup is selected (Dec 1)
+
+The Wrrapd cart panel no longer re-renders in a loop when the shopper picks store Pickup. Files:
+`src/shared/cart-fulfillment.js`, `src/shared/cart-gift-optin.js`, `src/shared/wrrapd-conflict-guard.js`.
+
+### E. Amazon: Pay Wrrapd window opens on the click (Nov 30)
+
+The Pay Wrrapd window is opened directly in the shopper's click, so Chrome's pop-up blocker no longer stops
+checkout. File: `src/content/content-legacy.js`.
 
 ---
 
@@ -55,7 +85,7 @@ The summary and Pay Wrrapd now need all three:
 
 ### B. Held over from Oct 19 (built, never uploaded)
 
-- Giftee ZIP label: "Giftee / gift-recipient's zip code:" (Jacksonville parenthetical removed Dec 2026 as delivery expands).
+- Giftee ZIP label: "Giftee / gift-recipient's zip code:" (Jacksonville parenthetical removed later, in 3.0.16).
 - Multi-item discount tiers: 2–4 wrapped items and 5+ (matches the pay server).
 - Toast after saving gift choices on the other retailers when the shopper has earned a multi-item discount.
 
@@ -67,11 +97,7 @@ Daily `background.js` heartbeat → `POST /extension-heartbeat` is unchanged. Wh
 server — never in the Chrome Web Store zip. Template: `extension/.env.example`. After editing
 server `.env`: `pm2 restart wrrapd-server`.
 
-### D. Giftee ZIP label (Dec 2, 2026)
-
-Dropped "(currently limited to Jacksonville, FL)" from the wrap-modal ZIP label (and matching `/buy` + landings copy) as delivery expands beyond Duval. Source: `src/shared/giftee-zip-estimate.js`. Unpacked/Windows builds pick it up on pull + `npm run build`; CWS needs the next store package.
-
-### E. Stop & Shop flowers for Nassau (server, Dec 2, 2026)
+### D. Stop & Shop flowers for Nassau (server, Dec 2, 2026)
 
 Nassau / Elmont-hub ZIPs use Stop & Shop at 460 Franklin Avenue, Elmont NY for flowers only — bouquets about $15–$20 retail + $2 markup. Live scrape for names/prices/Peapod photos; shopper titles keep the bouquet description and **never** the chain name. See `WrrapdServer/docs/FLOWERS-STOPANDSHOP-NASSAU.md`.
 

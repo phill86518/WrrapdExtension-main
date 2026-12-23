@@ -75,10 +75,72 @@ async function sendHeartbeat() {
   }
 }
 
+// Store updates: because onUpdateAvailable is registered, Chrome holds a new version
+// until we call runtime.reload() (or the browser restarts). We reload only when no
+// retailer cart / checkout tab is open, so nobody is cut off mid-order. After
+// UPDATE_MAX_WAIT_MS we reload anyway so a forgotten cart tab can't block updates forever.
+const UPDATE_KEY = "wrrapdPendingUpdate";
+const UPDATE_MAX_WAIT_MS = 6 * 60 * 60 * 1000;
+const RETAILER_TAB_URLS = chrome.runtime
+  .getManifest()
+  .host_permissions.filter((p) => !p.includes("api.wrrapd.com"));
+const BUSY_PATH = /cart|checkout|\/buy\/|basket|\/bag|payment|place-?order|\/spc\b/i;
+let pendingUpdateCache;
+
+async function readPendingUpdate() {
+  if (pendingUpdateCache !== undefined) return pendingUpdateCache;
+  const cur = await chrome.storage.local.get(UPDATE_KEY);
+  pendingUpdateCache = cur[UPDATE_KEY] || null;
+  return pendingUpdateCache;
+}
+
+async function shopperIsCheckingOut() {
+  const tabs = await chrome.tabs.query({ url: RETAILER_TAB_URLS });
+  return tabs.some((t) => {
+    try {
+      return BUSY_PATH.test(new URL(t.url || "").pathname);
+    } catch {
+      return false;
+    }
+  });
+}
+
+async function applyPendingUpdateIfIdle() {
+  try {
+    const pending = await readPendingUpdate();
+    if (!pending) return;
+    if (pending.version === chrome.runtime.getManifest().version) {
+      pendingUpdateCache = null;
+      await chrome.storage.local.remove(UPDATE_KEY);
+      return;
+    }
+    const waitedTooLong = Date.now() - (pending.since || 0) > UPDATE_MAX_WAIT_MS;
+    if (!waitedTooLong && (await shopperIsCheckingOut())) return;
+    await chrome.storage.local.remove(UPDATE_KEY);
+    chrome.runtime.reload();
+  } catch {
+    /* next tab change retries */
+  }
+}
+
+chrome.runtime.onUpdateAvailable.addListener(async (details) => {
+  const prev = await readPendingUpdate();
+  pendingUpdateCache = { version: details.version, since: prev?.since || Date.now() };
+  await chrome.storage.local.set({ [UPDATE_KEY]: pendingUpdateCache });
+  applyPendingUpdateIfIdle();
+});
+chrome.tabs.onRemoved.addListener(() => {
+  applyPendingUpdateIfIdle();
+});
+chrome.tabs.onUpdated.addListener((_tabId, info) => {
+  if (info.status === "complete") applyPendingUpdateIfIdle();
+});
+
 chrome.runtime.onInstalled.addListener(() => {
   heartbeat();
 });
 chrome.runtime.onStartup.addListener(() => {
   heartbeat();
+  applyPendingUpdateIfIdle();
 });
 heartbeat();
