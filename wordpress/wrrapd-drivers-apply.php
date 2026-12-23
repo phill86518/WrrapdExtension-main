@@ -280,7 +280,7 @@ function wrrapd_drivers_process_application() {
 	}
 
 	$existing = wrrapd_drivers_get_application_by_email( $email );
-	if ( $existing && wrrapd_drivers_get_meta( $existing->ID, 'status' ) !== 'rejected' ) {
+	if ( $existing && ! in_array( (string) wrrapd_drivers_get_meta( $existing->ID, 'status' ), array( 'rejected', 'abandoned' ), true ) ) {
 		$st = (string) wrrapd_drivers_get_meta( $existing->ID, 'status', 'under_review' );
 		$GLOBALS['wrrapd_drv_form_errors'] = array(
 			'An application already exists for this email (status: ' . $st . '). Email ' . wrrapd_drivers_from_email_address() . ' if you need an update.',

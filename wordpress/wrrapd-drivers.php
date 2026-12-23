@@ -1271,11 +1271,11 @@ function wrrapd_drivers_reset_application_to_under_review( $app_id ) {
 		return array( 'ok' => false, 'error' => 'Application not found.' );
 	}
 	$status = (string) wrrapd_drivers_get_meta( $app_id, 'status' );
-	if ( ! in_array( $status, array( 'approved', 'declined', 'interview', 'rejected' ), true ) ) {
-		return array( 'ok' => false, 'error' => 'Reset is only available from approved, declined, interview, or rejected.' );
+	if ( ! in_array( $status, array( 'approved', 'declined', 'interview', 'rejected', 'abandoned' ), true ) ) {
+		return array( 'ok' => false, 'error' => 'Reset is only available from approved, declined, interview, rejected, or abandoned.' );
 	}
 	wrrapd_drivers_set_meta( $app_id, 'status', 'under_review' );
-	foreach ( array( 'approved_at', 'activated_at', 'interview_at', 'interview_skipped', 'interview_skipped_at', 'declined_at', 'decline_token', 'rejected_at', 'must_change_password', 'invite_expires_at', 'invite_expired_at', 'portal_password_issued_at' ) as $k ) {
+	foreach ( array( 'approved_at', 'activated_at', 'interview_at', 'interview_skipped', 'interview_skipped_at', 'declined_at', 'decline_token', 'rejected_at', 'abandoned_at', 'must_change_password', 'invite_expires_at', 'invite_expired_at', 'portal_password_issued_at' ) as $k ) {
 		wrrapd_drivers_set_meta( $app_id, $k, '' );
 	}
 	wrrapd_drivers_set_meta( $app_id, 'onboarding_step', 'welcome' );
@@ -1952,6 +1952,9 @@ function wrrapd_drivers_shortcode_profile() {
 		case 'rejected':
 			$badge = array( 'Not selected', 'is-closed' );
 			break;
+		case 'abandoned':
+			$badge = array( 'Scheduling window closed', 'is-closed' );
+			break;
 		default:
 			$badge = array( ucfirst( str_replace( '_', ' ', $status ) ), '' );
 	}
@@ -2223,7 +2226,7 @@ function wrrapd_drivers_admin_page() {
 		} elseif ( $status === 'approved' ) {
 			echo '<button type="submit" name="wrrapd_drv_admin_action" value="activate" class="button button-primary">Activate JoyRider</button> ';
 			echo '<button type="submit" name="wrrapd_drv_admin_action" value="reset_to_review" class="button">Reset to under review (test)</button>';
-		} elseif ( in_array( $status, array( 'declined', 'rejected' ), true ) ) {
+		} elseif ( in_array( $status, array( 'declined', 'rejected', 'abandoned' ), true ) ) {
 			echo '<button type="submit" name="wrrapd_drv_admin_action" value="reset_to_review" class="button">Reset to under review (test)</button>';
 		} elseif ( $status === 'active' ) {
 			if ( wrrapd_drivers_get_meta( $id, 'onboarding_reopened' ) === '1' ) {

@@ -6,6 +6,7 @@ export type DriverApplicationStatus =
   | "approved"
   | "declined"
   | "rejected"
+  | "abandoned"
   | "active"
   | string;
 
@@ -81,6 +82,7 @@ export type DriverApplication = {
   interviewSkipped?: boolean;
   interviewSkippedAt?: string;
   rejectedAt?: string;
+  abandonedAt?: string;
   suspendedAt?: string;
   unsuspendedAt?: string;
   notesUpdatedAt?: string;

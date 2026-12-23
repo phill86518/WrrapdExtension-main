@@ -446,6 +446,7 @@ function wrrapd_wrapstars_ops_serialize_application( $id ) {
 		'interviewSkipped'           => wrrapd_wrapstars_get_meta( $id, 'interview_skipped' ) === '1',
 		'interviewSkippedAt'         => wrrapd_wrapstars_get_meta( $id, 'interview_skipped_at' ),
 		'rejectedAt'                 => wrrapd_wrapstars_get_meta( $id, 'rejected_at' ),
+		'abandonedAt'                => wrrapd_wrapstars_get_meta( $id, 'abandoned_at' ),
 		'suspendedAt'                => wrrapd_wrapstars_get_meta( $id, 'suspended_at' ),
 		'unsuspendedAt'              => wrrapd_wrapstars_get_meta( $id, 'unsuspended_at' ),
 		'notesUpdatedAt'             => wrrapd_wrapstars_get_meta( $id, 'notes_updated_at' ),
@@ -1405,6 +1406,11 @@ function wrrapd_iv_book_within_hours() {
 	return 72;
 }
 
+/** Hours after the scheduling email before the 24-hour reminder. */
+function wrrapd_iv_reminder_after_hours() {
+	return 48;
+}
+
 function wrrapd_iv_google_calendar_url( $key ) {
 	$start = wrrapd_iv_key_dt( $key );
 	if ( ! $start ) {
@@ -1549,13 +1555,13 @@ function wrrapd_iv_send_invite_email( $role, $app_id, $context = 'invite' ) {
 		. wrrapd_iv_email_grid( $app )
 		. '<p style="margin:0 0 18px;">' . wrrapd_iv_email_button( $page, 'See all times' ) . '</p>';
 	if ( $context !== 'reschedule' ) {
-		$body .= '<p style="margin:0 0 10px;">Please book within <strong>' . $hours . ' hours</strong>. If you do not book by then, we will consider that you are no longer interested.</p>';
+		$body .= '<p style="margin:0 0 10px;">Please book within <strong>' . $hours . ' hours</strong>. After that, this scheduling window will close.</p>';
 	}
 	$body .= '<p style="margin:0 0 6px;font-size:13px;color:#64748b;">All times are Eastern Time (ET).'
 		. ( $role === 'wrapstar' ? ' The interview may be recorded for our records.' : '' ) . '</p>'
 		. '<p style="margin:18px 0 0;">Warmly,<br/><strong>Team Wrrapd</strong></p>';
 	$sent = wrrapd_iv_mail( $app['email'], $subject, wrrapd_iv_email_html( 'Zoom interview', $body ) );
-	if ( $context !== 'reschedule' && $sent ) {
+	if ( $sent && ( $context !== 'reschedule' || wrrapd_iv_get_meta( $role, $app['id'], 'interview_slot' ) === '' ) ) {
 		wrrapd_iv_set_meta( $role, $app['id'], 'interview_email_at', gmdate( 'c' ) );
 		wrrapd_iv_set_meta( $role, $app['id'], 'interview_unbooked_reminder_at', '' );
 		wrrapd_iv_schedule_unbooked_check( $role, $app['id'] );
@@ -1637,14 +1643,18 @@ function wrrapd_iv_unbooked_event_args( $role, $app_id ) {
 
 function wrrapd_iv_schedule_unbooked_check( $role, $app_id ) {
 	wrrapd_iv_unschedule_unbooked_check( $role, $app_id );
-	wp_schedule_single_event( time() + ( wrrapd_iv_book_within_hours() * HOUR_IN_SECONDS ), 'wrrapd_iv_unbooked_check', wrrapd_iv_unbooked_event_args( $role, $app_id ) );
+	$args = wrrapd_iv_unbooked_event_args( $role, $app_id );
+	wp_schedule_single_event( time() + ( wrrapd_iv_reminder_after_hours() * HOUR_IN_SECONDS ), 'wrrapd_iv_unbooked_check', $args );
+	wp_schedule_single_event( time() + ( wrrapd_iv_book_within_hours() * HOUR_IN_SECONDS ), 'wrrapd_iv_unbooked_close', $args );
 }
 
 function wrrapd_iv_unschedule_unbooked_check( $role, $app_id ) {
 	$args = wrrapd_iv_unbooked_event_args( $role, $app_id );
-	$next = wp_next_scheduled( 'wrrapd_iv_unbooked_check', $args );
-	if ( $next ) {
-		wp_unschedule_event( $next, 'wrrapd_iv_unbooked_check', $args );
+	foreach ( array( 'wrrapd_iv_unbooked_check', 'wrrapd_iv_unbooked_close' ) as $hook ) {
+		$next = wp_next_scheduled( $hook, $args );
+		if ( $next ) {
+			wp_unschedule_event( $next, $hook, $args );
+		}
 	}
 }
 
@@ -1671,18 +1681,21 @@ function wrrapd_iv_send_unbooked_reminder( $role, $app_id ) {
 		return false;
 	}
 	$invited = wrrapd_iv_invited_ts( $app );
-	$due     = $invited > 0 ? $invited + ( wrrapd_iv_book_within_hours() * HOUR_IN_SECONDS ) : 0;
+	$due     = $invited > 0 ? $invited + ( wrrapd_iv_reminder_after_hours() * HOUR_IN_SECONDS ) : 0;
 	if ( $due > 0 && time() < $due ) {
+		return false;
+	}
+	if ( wrrapd_iv_window_closed( $role, $app ) ) {
 		return false;
 	}
 	$page    = wrrapd_iv_page_url( $role, $app_id );
 	$decline = wrrapd_iv_decline_url( $role, $app_id );
 	$body    = '<p style="margin:0 0 14px;">Hi ' . esc_html( $app['name'] ) . ',</p>'
-		. '<p style="margin:0 0 14px;">We have not seen a Zoom interview booking for your Wrrapd application yet. Please pick a time if you would still like to interview.</p>'
+		. '<p style="margin:0 0 14px;">Just a polite reminder: the scheduling window is only open for <strong>24 more hours</strong>. Please pick a time if you would still like to interview.</p>'
 		. '<p style="margin:0 0 18px;">' . wrrapd_iv_email_button( $page, 'Book your interview' ) . '</p>'
 		. '<p style="margin:0 0 18px;">If you are no longer interested, you can <a href="' . esc_url( $decline ) . '" style="color:#0f0351;">decline here</a>.</p>'
 		. '<p style="margin:18px 0 0;">Warmly,<br/><strong>Team Wrrapd</strong></p>';
-	$ok = wrrapd_iv_mail( $app['email'], 'Reminder: book your Wrrapd interview', wrrapd_iv_email_html( 'Book your interview', $body ) );
+	$ok = wrrapd_iv_mail( $app['email'], 'Reminder: 24 hours left to book your Wrrapd interview', wrrapd_iv_email_html( '24 hours left', $body ) );
 	if ( $ok ) {
 		wrrapd_iv_set_meta( $role, $app_id, 'interview_unbooked_reminder_at', gmdate( 'c' ) );
 	}
@@ -1709,11 +1722,67 @@ function wrrapd_iv_unbooked_sweep() {
 			if ( $invited < 1 ) {
 				continue;
 			}
-			if ( time() < $invited + ( wrrapd_iv_book_within_hours() * HOUR_IN_SECONDS ) ) {
+			if ( wrrapd_iv_window_closed( $role, $app ) ) {
+				wrrapd_iv_mark_abandoned( $role, $app_id );
+				continue;
+			}
+			if ( time() < $invited + ( wrrapd_iv_reminder_after_hours() * HOUR_IN_SECONDS ) ) {
 				continue;
 			}
 			wrrapd_iv_send_unbooked_reminder( $role, $app_id );
 		}
+	}
+}
+
+function wrrapd_iv_window_closed( $role, $app ) {
+	$invited = wrrapd_iv_invited_ts( $app );
+	if ( $invited < 1 ) {
+		return false;
+	}
+	$close = $invited + ( wrrapd_iv_book_within_hours() * HOUR_IN_SECONDS );
+	$reminded = wrrapd_iv_get_meta( $role, (int) $app['id'], 'interview_unbooked_reminder_at' );
+	$reminded_ts = $reminded !== '' ? strtotime( $reminded ) : 0;
+	// People who already got the earlier 72-hour reminder keep 24 hours from that email.
+	if ( $reminded_ts && $reminded_ts >= $close ) {
+		$close = $reminded_ts + ( 24 * HOUR_IN_SECONDS );
+	}
+	return time() >= $close;
+}
+
+function wrrapd_iv_apply_url_for_role( $role ) {
+	if ( $role === 'driver' && function_exists( 'wrrapd_drivers_apply_url' ) ) {
+		return wrrapd_drivers_apply_url( '/drive/driver-apply/' );
+	}
+	if ( $role === 'wraprider' && function_exists( 'wrrapd_wrapriders_apply_url' ) ) {
+		return wrrapd_wrapriders_apply_url( '/wraprider/apply/' );
+	}
+	return function_exists( 'wrrapd_wrapstars_apply_url' ) ? wrrapd_wrapstars_apply_url( '/apply/' ) : 'https://apply.wrrapd.com/apply/';
+}
+
+function wrrapd_iv_mark_abandoned( $role, $app_id ) {
+	$app = wrrapd_iv_app( $role, $app_id );
+	if ( ! $app ) {
+		return false;
+	}
+	if ( $app['status'] === 'abandoned' ) {
+		return true;
+	}
+	if ( $app['status'] !== 'interview' || $app['slot'] !== '' ) {
+		return false;
+	}
+	wrrapd_iv_release_for_app( $role, $app_id );
+	wrrapd_iv_set_meta( $role, $app_id, 'status', 'abandoned' );
+	wrrapd_iv_set_meta( $role, $app_id, 'abandoned_at', gmdate( 'c' ) );
+	return true;
+}
+
+function wrrapd_iv_close_unbooked( $role, $app_id ) {
+	$app = wrrapd_iv_app( $role, $app_id );
+	if ( ! $app || $app['status'] !== 'interview' || $app['slot'] !== '' ) {
+		return;
+	}
+	if ( wrrapd_iv_window_closed( $role, $app ) ) {
+		wrrapd_iv_mark_abandoned( $role, $app_id );
 	}
 }
 
@@ -1770,6 +1839,7 @@ function wrrapd_iv_decline_interest( $role, $app_id ) {
 }
 
 add_action( 'wrrapd_iv_unbooked_check', 'wrrapd_iv_send_unbooked_reminder', 10, 2 );
+add_action( 'wrrapd_iv_unbooked_close', 'wrrapd_iv_close_unbooked', 10, 2 );
 add_action( 'wrrapd_iv_unbooked_hourly', 'wrrapd_iv_unbooked_sweep' );
 add_action( 'init', 'wrrapd_iv_maybe_sweep_unbooked', 20 );
 add_action( 'init', 'wrrapd_iv_schedule_hourly_sweep', 21 );
@@ -1810,6 +1880,10 @@ function wrrapd_iv_book( $role, $app_id, $key ) {
 	$app = wrrapd_iv_app( $role, $app_id );
 	if ( ! $app ) {
 		return array( 'ok' => false, 'error' => 'This scheduling link is no longer valid.' );
+	}
+	if ( $app['status'] === 'abandoned' || ( $app['status'] === 'interview' && $app['slot'] === '' && wrrapd_iv_window_closed( $role, $app ) ) ) {
+		wrrapd_iv_mark_abandoned( $role, $app_id );
+		return array( 'ok' => false, 'error' => 'This scheduling window has closed. Please apply again if you would still like to join.' );
 	}
 	if ( $app['status'] !== 'interview' ) {
 		return array( 'ok' => false, 'error' => 'Scheduling is closed for this application.' );
@@ -2045,6 +2119,11 @@ function wrrapd_iv_maybe_render_page() {
 	$app   = ( $role !== '' && $id > 0 && hash_equals( wrrapd_iv_token( $role, $id ), $token ) ) ? wrrapd_iv_app( $role, $id ) : null;
 	$error = '';
 
+	if ( $app && $app['status'] === 'interview' && $app['slot'] === '' && wrrapd_iv_window_closed( $role, $app ) ) {
+		wrrapd_iv_mark_abandoned( $role, $id );
+		$app = wrrapd_iv_app( $role, $id );
+	}
+
 	if ( $app && isset( $_SERVER['REQUEST_METHOD'] ) && $_SERVER['REQUEST_METHOD'] === 'POST' ) {
 		if ( ! empty( $_POST['decline_interest'] ) ) {
 			$result = wrrapd_iv_decline_interest( $role, $id );
@@ -2130,6 +2209,11 @@ h1{font-weight:560;font-size:28px;line-height:1.2;margin:0 0 6px;color:#0c0638}
 	} elseif ( $just_declined || $app['status'] === 'declined' ) {
 		echo '<h1>Thank you</h1>';
 		echo '<p class="iv-sub">We have closed this application. You can apply again later if you change your mind.</p>';
+	} elseif ( $app['status'] === 'abandoned' ) {
+		$apply = wrrapd_iv_apply_url_for_role( $app['role'] );
+		echo '<h1>This window has closed</h1>';
+		echo '<p class="iv-sub">The scheduling window for this interview has closed. Please apply again if you would still like to join.</p>';
+		echo '<p style="margin:0;"><a class="iv-btn" href="' . esc_url( $apply ) . '">Apply again</a></p>';
 	} elseif ( $app['status'] !== 'interview' ) {
 		echo '<h1>Schedule your interview</h1>';
 		if ( in_array( $app['status'], array( 'approved', 'active' ), true ) ) {
@@ -2157,7 +2241,7 @@ h1{font-weight:560;font-size:28px;line-height:1.2;margin:0 0 6px;color:#0c0638}
 		echo '<h1>Hi ' . esc_html( $app['name'] ) . ', pick your interview time</h1>';
 		echo '<p class="iv-sub">A short Zoom interview, about 30 minutes. All times are Eastern Time (ET).</p>';
 		if ( $slot === '' ) {
-			echo '<p class="iv-sub">Please book within 72 hours. If you do not book, we will consider that you are no longer interested.</p>';
+			echo '<p class="iv-sub">Please book within 72 hours. After that, this scheduling window will close.</p>';
 		}
 		if ( $slot_dt ) {
 			echo '<div class="iv-note ' . ( $just_booked ? 'iv-ok' : 'iv-info' ) . '">';

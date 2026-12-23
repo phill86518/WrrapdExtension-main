@@ -93,7 +93,7 @@ async function actionForm(formData: FormData) {
   }
   if (
     action === "reset_to_review" &&
-    !["approved", "declined", "interview", "rejected"].includes(st)
+    !["approved", "declined", "interview", "rejected", "abandoned"].includes(st)
   ) {
     redirect(`/admin/applications/${id}?role=${role}&ok=reset_skipped`);
   }
@@ -273,6 +273,7 @@ export default async function AdminApplicationDetailPage({
     inviteExpiredAt: app.inviteExpiredAt,
     activatedAt: app.activatedAt,
     rejectedAt: app.rejectedAt,
+    abandonedAt: app.abandonedAt,
     declinedAt: app.declinedAt,
     previousDeclinedAt: app.previousDeclinedAt,
     reinvitedAt: app.reinvitedAt,

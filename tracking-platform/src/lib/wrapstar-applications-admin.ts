@@ -4,6 +4,7 @@ export type WrapstarApplicationStatus =
   | "approved"
   | "declined"
   | "rejected"
+  | "abandoned"
   | "active"
   | string;
 
@@ -107,6 +108,7 @@ export type WrapstarApplication = {
   interviewSkipped?: boolean;
   interviewSkippedAt?: string;
   rejectedAt?: string;
+  abandonedAt?: string;
   suspendedAt?: string;
   unsuspendedAt?: string;
   notesUpdatedAt?: string;

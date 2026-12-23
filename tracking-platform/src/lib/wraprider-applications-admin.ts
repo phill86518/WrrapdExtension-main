@@ -14,6 +14,7 @@ export type WrapriderApplicationStatus =
   | "approved"
   | "declined"
   | "rejected"
+  | "abandoned"
   | "active"
   | "switched_to_wrapstar"
   | "switched_to_joyrider"
@@ -104,6 +105,7 @@ export type WrapriderApplication = {
   interviewSkipped?: boolean;
   interviewSkippedAt?: string;
   rejectedAt?: string;
+  abandonedAt?: string;
   suspendedAt?: string;
   unsuspendedAt?: string;
   notesUpdatedAt?: string;

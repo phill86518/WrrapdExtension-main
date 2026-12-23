@@ -241,6 +241,8 @@ function wrrapd_wrapstars_profile_status_badge( $status ) {
 			return array( 'label' => 'Invitation declined', 'class' => 'is-closed' );
 		case 'rejected':
 			return array( 'label' => 'Not selected', 'class' => 'is-closed' );
+		case 'abandoned':
+			return array( 'label' => 'Scheduling window closed', 'class' => 'is-closed' );
 		default:
 			return array( 'label' => ucfirst( str_replace( '_', ' ', (string) $status ) ), 'class' => '' );
 	}

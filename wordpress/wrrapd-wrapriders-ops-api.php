@@ -327,7 +327,7 @@ function wrrapd_wrapriders_move_application_to_stream( $app_id, $target, $notes 
 		$existing = wrrapd_wrapstars_get_application_by_email( $email );
 		if ( $existing ) {
 			$ex_status = (string) wrrapd_wrapstars_get_meta( $existing->ID, 'status' );
-			if ( ! in_array( $ex_status, array( 'rejected', 'declined' ), true ) ) {
+			if ( ! in_array( $ex_status, array( 'rejected', 'declined', 'abandoned' ), true ) ) {
 				return array(
 					'ok'    => false,
 					'error' => 'A WrapStar application already exists for this email (#' . (int) $existing->ID . ', ' . $ex_status . ').',
@@ -339,7 +339,7 @@ function wrrapd_wrapriders_move_application_to_stream( $app_id, $target, $notes 
 		$existing = wrrapd_drivers_get_application_by_email( $email );
 		if ( $existing ) {
 			$ex_status = (string) wrrapd_drivers_get_meta( $existing->ID, 'status' );
-			if ( ! in_array( $ex_status, array( 'rejected', 'declined' ), true ) ) {
+			if ( ! in_array( $ex_status, array( 'rejected', 'declined', 'abandoned' ), true ) ) {
 				return array(
 					'ok'    => false,
 					'error' => 'A JoyRider application already exists for this email (#' . (int) $existing->ID . ', ' . $ex_status . ').',
@@ -653,6 +653,7 @@ function wrrapd_wrapriders_ops_serialize_application( $id ) {
 		'interviewSkipped'        => wrrapd_wrapriders_get_meta( $id, 'interview_skipped' ) === '1',
 		'interviewSkippedAt'      => wrrapd_wrapriders_get_meta( $id, 'interview_skipped_at' ),
 		'rejectedAt'              => wrrapd_wrapriders_get_meta( $id, 'rejected_at' ),
+		'abandonedAt'             => wrrapd_wrapriders_get_meta( $id, 'abandoned_at' ),
 		'suspendedAt'             => wrrapd_wrapriders_get_meta( $id, 'suspended_at' ),
 		'unsuspendedAt'           => wrrapd_wrapriders_get_meta( $id, 'unsuspended_at' ),
 		'notesUpdatedAt'          => wrrapd_wrapriders_get_meta( $id, 'notes_updated_at' ),

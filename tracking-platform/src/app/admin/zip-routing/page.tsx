@@ -22,7 +22,7 @@ import { assessZips, hubByZip, loadActiveStaff } from "@/lib/zip-routing-plan";
 export const dynamic = "force-dynamic";
 
 const BASE = "/admin/zip-routing";
-const CLOSED_STATUSES = new Set(["rejected", "declined", "suspended"]);
+const CLOSED_STATUSES = new Set(["rejected", "declined", "abandoned", "suspended"]);
 
 function pick(v: string | string[] | undefined): string | undefined {
   if (typeof v === "string") return v;

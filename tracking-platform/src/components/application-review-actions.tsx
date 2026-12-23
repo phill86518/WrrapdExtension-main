@@ -564,7 +564,7 @@ export function ApplicationReviewActions({
             </button>
           ) : null}
 
-          {["approved", "declined", "interview", "rejected"].includes(status) ? (
+          {["approved", "declined", "interview", "rejected", "abandoned"].includes(status) ? (
             <button
               type="submit"
               name="action"

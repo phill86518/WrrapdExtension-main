@@ -2927,8 +2927,8 @@ function wrrapd_wrapstars_reset_application_to_under_review( $app_id ) {
 		return array( 'ok' => false, 'error' => 'Application not found.' );
 	}
 	$status = (string) wrrapd_wrapstars_get_meta( $app_id, 'status' );
-	if ( ! in_array( $status, array( 'approved', 'declined', 'interview', 'rejected' ), true ) ) {
-		return array( 'ok' => false, 'error' => 'Reset is only available from approved, declined, interview, or rejected.' );
+	if ( ! in_array( $status, array( 'approved', 'declined', 'interview', 'rejected', 'abandoned' ), true ) ) {
+		return array( 'ok' => false, 'error' => 'Reset is only available from approved, declined, interview, rejected, or abandoned.' );
 	}
 
 	wrrapd_wrapstars_set_meta( $app_id, 'status', 'under_review' );
@@ -2940,6 +2940,7 @@ function wrrapd_wrapstars_reset_application_to_under_review( $app_id ) {
 	wrrapd_wrapstars_set_meta( $app_id, 'declined_at', '' );
 	wrrapd_wrapstars_set_meta( $app_id, 'decline_token', '' );
 	wrrapd_wrapstars_set_meta( $app_id, 'rejected_at', '' );
+	wrrapd_wrapstars_set_meta( $app_id, 'abandoned_at', '' );
 	wrrapd_wrapstars_set_meta( $app_id, 'must_change_password', '' );
 	wrrapd_wrapstars_set_meta( $app_id, 'invite_expires_at', '' );
 	wrrapd_wrapstars_set_meta( $app_id, 'invite_expired_at', '' );

@@ -649,7 +649,7 @@ function wrrapd_wrapstars_process_application() {
 	}
 
 	$existing = wrrapd_wrapstars_get_application_by_email( $email );
-	if ( $existing && wrrapd_wrapstars_get_meta( $existing->ID, 'status' ) !== 'rejected' ) {
+	if ( $existing && ! in_array( (string) wrrapd_wrapstars_get_meta( $existing->ID, 'status' ), array( 'rejected', 'abandoned' ), true ) ) {
 		$st = (string) wrrapd_wrapstars_get_meta( $existing->ID, 'status', 'under_review' );
 		$GLOBALS['wrrapd_ws_form_errors'] = array(
 			'An application already exists for this email (status: ' . $st . '). Our team reviews it in Command Center → Applications. Email ' . wrrapd_wrapstars_from_email_address() . ' if you need an update — do not submit a second application.',
@@ -1198,7 +1198,7 @@ function wrrapd_wrapstars_render_admin_application_card( $id ) {
 	if ( $status === 'approved' && wrrapd_wrapstars_step_complete( $id, 'w9' ) ) {
 		echo '<button type="submit" name="wrrapd_ws_admin_action" value="activate" class="button button-primary">Activate WrapStar</button> ';
 	}
-	if ( in_array( $status, array( 'approved', 'declined', 'interview', 'rejected' ), true ) ) {
+	if ( in_array( $status, array( 'approved', 'declined', 'interview', 'rejected', 'abandoned' ), true ) ) {
 		echo '<button type="submit" name="wrrapd_ws_admin_action" value="reset_to_review" class="button">Reset to under review (test)</button>';
 	}
 	if ( $status === 'active' ) {

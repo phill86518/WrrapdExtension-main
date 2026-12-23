@@ -345,7 +345,7 @@ function wrrapd_wrapriders_process_application() {
 	}
 
 	$existing = wrrapd_wrapriders_get_application_by_email( $email );
-	if ( $existing && wrrapd_wrapriders_get_meta( $existing->ID, 'status' ) !== 'rejected' ) {
+	if ( $existing && ! in_array( (string) wrrapd_wrapriders_get_meta( $existing->ID, 'status' ), array( 'rejected', 'abandoned' ), true ) ) {
 		$st = (string) wrrapd_wrapriders_get_meta( $existing->ID, 'status', 'under_review' );
 		$GLOBALS['wrrapd_wr_form_errors'] = array(
 			'A WrapRider application already exists for this email (status: ' . $st . '). Email ' . wrrapd_wrapriders_from_email_address() . ' if you need an update.',

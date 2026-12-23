@@ -14,6 +14,7 @@ export type HireStampKey =
   | "inviteExpiredAt"
   | "activatedAt"
   | "rejectedAt"
+  | "abandonedAt"
   | "declinedAt"
   | "previousDeclinedAt"
   | "reinvitedAt"
@@ -38,6 +39,7 @@ export const HIRE_TIMELINE_LABELS: { key: HireStampKey; label: string }[] = [
   { key: "inviteExpiredAt", label: "Invite expired" },
   { key: "activatedAt", label: "Activated" },
   { key: "rejectedAt", label: "Rejected" },
+  { key: "abandonedAt", label: "Abandoned" },
   { key: "declinedAt", label: "Offer declined" },
   { key: "previousDeclinedAt", label: "Previous decline" },
   { key: "reinvitedAt", label: "Reinvited" },
@@ -73,6 +75,7 @@ const LATEST_KEYS: HireStampKey[] = [
   "reinvitedAt",
   "activatedAt",
   "rejectedAt",
+  "abandonedAt",
   "declinedAt",
   "approvedAt",
   "interviewSkippedAt",

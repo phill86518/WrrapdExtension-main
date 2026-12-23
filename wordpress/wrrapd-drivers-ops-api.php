@@ -357,6 +357,7 @@ function wrrapd_drivers_ops_serialize_application( $id ) {
 		'interviewSkipped'        => wrrapd_drivers_get_meta( $id, 'interview_skipped' ) === '1',
 		'interviewSkippedAt'      => wrrapd_drivers_get_meta( $id, 'interview_skipped_at' ),
 		'rejectedAt'              => wrrapd_drivers_get_meta( $id, 'rejected_at' ),
+		'abandonedAt'             => wrrapd_drivers_get_meta( $id, 'abandoned_at' ),
 		'suspendedAt'             => wrrapd_drivers_get_meta( $id, 'suspended_at' ),
 		'unsuspendedAt'           => wrrapd_drivers_get_meta( $id, 'unsuspended_at' ),
 		'notesUpdatedAt'          => wrrapd_drivers_get_meta( $id, 'notes_updated_at' ),
